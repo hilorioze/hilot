@@ -22,6 +22,7 @@ dependencies = [
     "gallery-dl>=1.32.21",
     "groq>=1.7.0",
     "kurigram[fast,qrcode]>=2.2.27",
+    "linkify-it-py>=2.2.0",
     "prometheus-client>=0.26.0",
     "secretspec>=0.21.1",
     "sqlalchemy[postgresql-asyncpg]>=2.1.8",

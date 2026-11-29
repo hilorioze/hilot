@@ -1,15 +1,12 @@
 from typing import cast
 from urllib.parse import urlsplit
 
+from linkify_it import LinkifyIt
+from linkify_it.main import Match
 from pyrogram.enums import ChatType, MessageEntityType, MessageMediaType
-from pyrogram.types import (
-    Chat,
-    ExternalReplyInfo,
-    LinkPreviewOptions,
-    Message,
-    MessageEntity,
-    TextQuote,
-)
+from pyrogram.raw.types.message import Message as RawMessage
+from pyrogram.raw.types.message_reply_header import MessageReplyHeader
+from pyrogram.types import Chat, ExternalReplyInfo, LinkPreviewOptions, Message, MessageEntity
 from pyrogram.types.messages_and_media.message import Str
 
 from hilot.domain.value_objects.message import (
@@ -34,6 +31,11 @@ _CHAT_KINDS: dict[ChatType, ChatKind] = {
 }
 
 _LINK_TYPES: set[MessageEntityType] = {MessageEntityType.URL, MessageEntityType.TEXT_LINK}
+
+# the web links, and linkify-it gives a link written without a scheme an empty one
+_LINK_SCHEMAS: set[str] = {"", "http:", "https:"}
+
+_LINKIFY: LinkifyIt = LinkifyIt()
 
 
 # the messages with a text or a caption
@@ -109,16 +111,14 @@ def parse_links(message: Message) -> list[Link]:
 
 # a reply to a message in a chat the account can't open carries only the part of its text the reply quotes and the link of its preview
 def parse_external_reply_links(message: Message) -> list[Link]:
-    quote: TextQuote | None = message.quote
+    # an external reply always comes with the header of a reply to a message, not to a story
+    header: MessageReplyHeader = cast(MessageReplyHeader, cast(RawMessage, message.raw).reply_to)
     external_reply: ExternalReplyInfo = cast(ExternalReplyInfo, message.external_reply)
     preview: LinkPreviewOptions | None = external_reply.link_preview_options
     links: dict[str, Link] = {
+        # kurigram parses only a quote chosen by hand, while the server quotes the replied message by itself too
         link.url: link
-        for link in (
-            _find_links(text=cast(Str | None, quote.text), entities=quote.entities or [])
-            if quote is not None
-            else []
-        )
+        for link in _find_text_links(header.quote_text)
     }
 
     # the preview of a quoted link adds nothing
@@ -148,6 +148,34 @@ def _find_links(*, text: Str | None, entities: list[MessageEntity]) -> list[Link
         links.setdefault(url, Link(url=url, text=link_text, offset=entity.offset))
 
     return list(links.values())
+
+
+# a quote keeps only the formatting of its text, the entities of its links are gone
+def _find_text_links(text: str | None) -> list[Link]:
+    links: dict[str, Link] = {}
+
+    if text is None:
+        return []
+
+    # linkify-it finds nothing as `None`
+    matches: list[Match] = _LINKIFY.match(text) or []
+
+    for match in matches:
+        if match.schema not in _LINK_SCHEMAS:
+            continue
+
+        url: str = _add_scheme(match.text)
+
+        links.setdefault(
+            url, Link(url=url, text=match.text, offset=_count_utf16(text[: match.index]))
+        )
+
+    return list(links.values())
+
+
+# telegram measures the offsets in utf-16 code units
+def _count_utf16(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
 
 
 # telegram finds links written without a scheme too
