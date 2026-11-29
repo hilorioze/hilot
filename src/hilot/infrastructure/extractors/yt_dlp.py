@@ -3,11 +3,13 @@ import logging
 import threading
 from collections.abc import AsyncGenerator, Generator
 from contextlib import asynccontextmanager, contextmanager
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, cast, override
 
 from yt_dlp.extractor import gen_extractor_classes
 from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError, UnsupportedError
 from yt_dlp.utils import GeoRestrictedError as YtDlpGeoRestrictedError
 from yt_dlp.YoutubeDL import YoutubeDL
@@ -215,7 +217,7 @@ def _translate_error(*, error: BaseException | None, extractor_name: str) -> Exc
         # yt-dlp has no own errors for a missing login or media, only their messages
         case ExtractorError() if error.orig_msg.startswith("No video formats found"):
             return NoMediaError()
-        case ExtractorError() if "--cookies" in error.orig_msg:
+        case ExtractorError() if "--cookies" in error.orig_msg or _is_unauthorized(error):
             LOGIN_REQUIRED.labels(extractor=extractor_name).inc()
 
             return LoginRequiredError()
@@ -223,3 +225,8 @@ def _translate_error(*, error: BaseException | None, extractor_name: str) -> Exc
             MEDIA_UNAVAILABLE.labels(extractor=extractor_name).inc()
 
             return MediaUnavailableError()
+
+
+# a site refusing the cookies of a login gives only its 401, without the hint a guest gets
+def _is_unauthorized(error: ExtractorError) -> bool:
+    return isinstance(error.cause, HTTPError) and error.cause.status == HTTPStatus.UNAUTHORIZED

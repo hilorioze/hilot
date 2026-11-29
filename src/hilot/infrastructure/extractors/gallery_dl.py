@@ -4,11 +4,12 @@ import threading
 from collections.abc import AsyncGenerator, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, ClassVar, override
 
 from gallery_dl import config, extractor, formatter
-from gallery_dl.exception import AuthorizationError, ExtractionError, StopDownload
+from gallery_dl.exception import AuthorizationError, ExtractionError, HttpError, StopDownload
 from gallery_dl.extractor.common import Extractor
 from gallery_dl.job import DownloadJob
 from gallery_dl.output import NullOutput
@@ -290,7 +291,10 @@ def _translate_status(*, status: int, errors: list[ExtractionError], root: Extra
 
     # gallery-dl has no own error for a redirect to the login page, only its message, and a failed login shares the code of a missing one
     if any(
-        error.code == AuthorizationError.code or "redirect to login page" in str(error)
+        error.code == AuthorizationError.code
+        or "redirect to login page" in str(error)
+        # a site refusing the cookies of a login answers 401
+        or (isinstance(error, HttpError) and error.status == HTTPStatus.UNAUTHORIZED)
         for error in errors
     ):
         LOGIN_REQUIRED.labels(extractor=root.category).inc()
