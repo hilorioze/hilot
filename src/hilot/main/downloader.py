@@ -16,7 +16,7 @@ from .config.s3 import S3Config
 from .config.schemas import DownloaderSchema
 from .config.stored_file import StoredFileConfig
 from .config.worker import DownloaderConfig
-from .di.cookies import CookiesProvider
+from .di.cookies import CookiesProvider, CookieStoresProvider
 from .di.database import DatabaseProvider
 from .di.encryption import EncryptionProvider
 from .di.extractors import MediaExtractorProvider
@@ -40,6 +40,7 @@ async def run() -> None:
         DatabaseProvider(),
         EncryptionProvider(),
         CookiesProvider(),
+        CookieStoresProvider(),
         S3Provider(),
         StoredFileProvider(),
         QueueProvider(),

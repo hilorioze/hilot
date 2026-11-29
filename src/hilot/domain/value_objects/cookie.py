@@ -1,5 +1,12 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import NewType
+
+# the browser the cookies come from, each keeping its own login
+CookieStore = NewType("CookieStore", str)
+
+# the store of a setup with one browser
+DEFAULT_COOKIE_STORE: CookieStore = CookieStore("default")
 
 
 class CookieSource(StrEnum):

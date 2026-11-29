@@ -5,6 +5,7 @@ from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.stored_file import StoredFile
 from hilot.domain.errors.extraction import (
     DownloadFailedError,
+    LoginRequiredError,
     NoMediaError,
     TooBigError,
     UnsupportedLinkError,
@@ -22,7 +23,7 @@ from hilot.domain.interfaces.repositories.cached_file import CachedFileRepositor
 from hilot.domain.interfaces.repositories.cookie import CookieRepository
 from hilot.domain.interfaces.repositories.stored_file import StoredFileRepository
 from hilot.domain.interfaces.unit_of_work import UnitOfWork
-from hilot.domain.value_objects.cookie import Cookie
+from hilot.domain.value_objects.cookie import Cookie, CookieStore
 from hilot.domain.value_objects.download import (
     DownloadPurpose,
     DownloadRequest,
@@ -58,6 +59,7 @@ class DownloadMedia:
         stored_file_repository: StoredFileRepository,
         media_lock: MediaLock,
         uow: UnitOfWork,
+        cookie_stores: list[CookieStore],
     ) -> None:
         self._media_extractor: MediaExtractor = media_extractor
         self._workspace: Workspace = workspace
@@ -72,6 +74,7 @@ class DownloadMedia:
         self._stored_file_repository: StoredFileRepository = stored_file_repository
         self._media_lock: MediaLock = media_lock
         self._uow: UnitOfWork = uow
+        self._cookie_stores: list[CookieStore] = cookie_stores
 
     async def __call__(self, data: DownloadMediaDTO) -> None:
         items: list[StoredMedia | CachedFile | Failure] = []
@@ -94,31 +97,57 @@ class DownloadMedia:
     async def _download_link(
         self, *, request: DownloadRequest, link: Link, directory: Path
     ) -> list[StoredMedia | CachedFile | Failure]:
-        async with self._uow:
-            cookies: list[Cookie] = await self._cookie_repository.get_all()
-
         try:
-            async with self._media_extractor.extract(
-                url=link.url, cookies=cookies, directory=directory, size_limit=request.size_limit
-            ) as extraction:
-                items: list[StoredMedia | CachedFile | Failure] = [
-                    await self._download_entry(
-                        request=request, link=link, extraction=extraction, entry=entry
-                    )
-                    for entry in extraction.entries
-                ]
-                updated_cookies: list[Cookie] = extraction.cookies
+            return await self._download_with_stores(
+                request=request, link=link, directory=directory
+            )
         except UnsupportedLinkError, NoMediaError:
             return []
         except DownloadFailedError as error:
             return [Failure.from_error(link=link, error=error)]
 
+    async def _download_with_stores(
+        self, *, request: DownloadRequest, link: Link, directory: Path
+    ) -> list[StoredMedia | CachedFile | Failure]:
+        # a site refusing the login of one browser may still take another one's, and the last store reports the refusal
+        for store in self._cookie_stores[:-1]:
+            try:
+                return await self._download_with_store(
+                    request=request, link=link, directory=directory, store=store
+                )
+            except LoginRequiredError:
+                pass
+
+        return await self._download_with_store(
+            request=request, link=link, directory=directory, store=self._cookie_stores[-1]
+        )
+
+    async def _download_with_store(
+        self, *, request: DownloadRequest, link: Link, directory: Path, store: CookieStore
+    ) -> list[StoredMedia | CachedFile | Failure]:
+        async with self._uow:
+            cookies: list[Cookie] = await self._cookie_repository.get_all(store)
+
+        async with self._media_extractor.extract(
+            url=link.url, cookies=cookies, directory=directory, size_limit=request.size_limit
+        ) as extraction:
+            items: list[StoredMedia | CachedFile | Failure] = [
+                await self._download_entry(
+                    request=request, link=link, extraction=extraction, entry=entry
+                )
+                for entry in extraction.entries
+            ]
+            updated_cookies: list[Cookie] = extraction.cookies
+
+        # the site renews the cookies of the login it took
         async with self._uow:
             await self._cookie_repository.delete(
-                [cookie for cookie in cookies if cookie not in updated_cookies]
+                store=store,
+                cookies=[cookie for cookie in cookies if cookie not in updated_cookies],
             )
             await self._cookie_repository.save(
-                [cookie for cookie in updated_cookies if cookie not in cookies]
+                store=store,
+                cookies=[cookie for cookie in updated_cookies if cookie not in cookies],
             )
 
         return items

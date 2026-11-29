@@ -6,7 +6,7 @@ from pathlib import Path
 from dishka import AsyncContainer, Provider, Scope, make_async_container, provide_all
 
 from hilot.application.cookies.import_ import ImportCookies, ImportCookiesDTO
-from hilot.domain.value_objects.cookie import CookieSource
+from hilot.domain.value_objects.cookie import DEFAULT_COOKIE_STORE, CookieSource, CookieStore
 from hilot.infrastructure.extractors.cookies import read_cookie_jar
 
 from .config.database import DatabaseConfig
@@ -24,7 +24,7 @@ class _InteractorProvider(Provider):
     interactors = provide_all(ImportCookies)
 
 
-async def run(*, path: Path, source: CookieSource) -> None:
+async def run(*, path: Path, store: CookieStore, source: CookieSource) -> None:
     schema: CookieImportSchema = load_config(schema=CookieImportSchema, secrets_scope="cookies")
 
     jar: MozillaCookieJar = MozillaCookieJar(path)
@@ -42,7 +42,9 @@ async def run(*, path: Path, source: CookieSource) -> None:
     async with container() as request_container:
         interactor: ImportCookies = await request_container.get(ImportCookies)
 
-        await interactor(ImportCookiesDTO(cookies=read_cookie_jar(jar), source=source))
+        await interactor(
+            ImportCookiesDTO(store=store, cookies=read_cookie_jar(jar), source=source)
+        )
 
     await container.close()
 
@@ -54,6 +56,12 @@ def main() -> None:
     )
     parser.add_argument("path", type=Path, help="cookies.txt exported from a logged in browser")
     parser.add_argument(
+        "--store",
+        type=CookieStore,
+        default=DEFAULT_COOKIE_STORE,
+        help="the browser the cookies.txt comes from, one of the `cookie_stores` of the downloader",
+    )
+    parser.add_argument(
         "--whole-browser",
         action="store_true",
         help="the cookies.txt holds every cookie of the browser, so the stored cookies of the sites missing from it are deleted too",
@@ -64,6 +72,7 @@ def main() -> None:
     asyncio.run(
         run(
             path=options.path,
+            store=options.store,
             source=CookieSource.BROWSER if options.whole_browser else CookieSource.SITES,
         )
     )

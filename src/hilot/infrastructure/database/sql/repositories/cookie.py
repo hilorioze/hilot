@@ -5,7 +5,7 @@ from sqlalchemy import ScalarResult, delete, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hilot.domain.interfaces.repositories.cookie import CookieRepository
-from hilot.domain.value_objects.cookie import Cookie
+from hilot.domain.value_objects.cookie import Cookie, CookieStore
 from hilot.infrastructure.database.sql.converters import (
     convert_cookie_entity_to_row,
     convert_cookie_model_to_entity,
@@ -20,8 +20,10 @@ class SQLCookieRepository(CookieRepository):
         self._fernet: MultiFernet = fernet
 
     @override
-    async def get_all(self) -> list[Cookie]:
-        models: ScalarResult[CookieModel] = await self._session.scalars(select(CookieModel))
+    async def get_all(self, store: CookieStore) -> list[Cookie]:
+        models: ScalarResult[CookieModel] = await self._session.scalars(
+            select(CookieModel).where(CookieModel.store == store)
+        )
 
         return [
             convert_cookie_model_to_entity(
@@ -31,24 +33,27 @@ class SQLCookieRepository(CookieRepository):
         ]
 
     @override
-    async def save(self, cookies: list[Cookie]) -> None:
+    async def save(self, *, store: CookieStore, cookies: list[Cookie]) -> None:
         await upsert(
             session=self._session,
             model=CookieModel,
             rows=[
                 convert_cookie_entity_to_row(
-                    cookie=cookie, encrypted_value=self._fernet.encrypt(cookie.value.encode())
+                    store=store,
+                    cookie=cookie,
+                    encrypted_value=self._fernet.encrypt(cookie.value.encode()),
                 )
                 for cookie in cookies
             ],
         )
 
     @override
-    async def delete(self, cookies: list[Cookie]) -> None:
+    async def delete(self, *, store: CookieStore, cookies: list[Cookie]) -> None:
         await self._session.execute(
             delete(CookieModel).where(
+                CookieModel.store == store,
                 tuple_(CookieModel.domain, CookieModel.path, CookieModel.name).in_(
                     [(cookie.domain, cookie.path, cookie.name) for cookie in cookies]
-                )
+                ),
             )
         )

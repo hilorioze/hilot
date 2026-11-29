@@ -11,7 +11,7 @@ from hilot.domain.entities.cached_watermark_check import CachedWatermarkCheck
 from hilot.domain.entities.delivered_part import DeliveredPart
 from hilot.domain.entities.stored_file import StoredFile
 from hilot.domain.entities.telegram_file_hash import TelegramFileHash
-from hilot.domain.value_objects.cookie import Cookie
+from hilot.domain.value_objects.cookie import Cookie, CookieStore
 from hilot.domain.value_objects.media import (
     ContentHash,
     FileId,
@@ -155,8 +155,10 @@ def convert_telegram_file_hash_entity_to_row(
     return _ROW_RETORT.dump(telegram_file_hash)
 
 
-def convert_cookie_entity_to_row(*, cookie: Cookie, encrypted_value: bytes) -> dict[str, Any]:
-    return _ROW_RETORT.dump(cookie) | {"encrypted_value": encrypted_value}
+def convert_cookie_entity_to_row(
+    *, store: CookieStore, cookie: Cookie, encrypted_value: bytes
+) -> dict[str, Any]:
+    return _ROW_RETORT.dump(cookie) | {"store": store, "encrypted_value": encrypted_value}
 
 
 def convert_cached_watermark_check_entity_to_row(

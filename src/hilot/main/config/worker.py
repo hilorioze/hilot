@@ -3,6 +3,8 @@ from datetime import timedelta
 
 from dature.fields.secret_str import SecretStr
 
+from hilot.domain.value_objects.cookie import DEFAULT_COOKIE_STORE
+
 from .check_in import CheckInConfig
 from .http import HTTPConfig
 
@@ -24,6 +26,8 @@ class BotConfig(WorkerConfig):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DownloaderConfig(WorkerConfig):
     proxy: SecretStr | None = None
+    # in the order a download tries them
+    cookie_stores: list[str] = field(default_factory=lambda: [DEFAULT_COOKIE_STORE])
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
