@@ -3,7 +3,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import override
 
-from hilot.domain.errors.extraction import NoMediaError, UnsupportedLinkError
+from hilot.domain.errors.extraction import LoginRequiredError, NoMediaError, UnsupportedLinkError
 from hilot.domain.interfaces.adapters.link_matcher import LinkMatcher
 from hilot.domain.interfaces.adapters.media_extractor import Extraction, MediaExtractor
 from hilot.domain.value_objects.cookie import Cookie
@@ -50,7 +50,8 @@ class FallbackMediaExtractor(MediaExtractor):
                         url=url, cookies=cookies, directory=directory, size_limit=size_limit
                     )
                 )
-            except UnsupportedLinkError, NoMediaError:
+            # another extractor asks the site through other endpoints, which may still take the same cookies
+            except UnsupportedLinkError, NoMediaError, LoginRequiredError:
                 pass
 
         return await stack.enter_async_context(
