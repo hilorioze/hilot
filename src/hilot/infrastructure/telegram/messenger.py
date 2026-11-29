@@ -517,6 +517,8 @@ class KurigramMessenger(
                 self._create_media_attribute(media),
                 DocumentAttributeFilename(file_name=media.file_name),
             ],
+            # telegram turns a video without sound into a gif, which an album refuses with `MEDIA_EMPTY`
+            nosound_video=media.kind == MediaKind.VIDEO and media.info.audio_codec is None,
         )
 
     @staticmethod
