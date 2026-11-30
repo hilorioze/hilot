@@ -57,7 +57,7 @@ Secrets come from [secretspec](https://secretspec.dev/); the `development` profi
 
 ## Development
 
-`devenv test` runs treefmt (ruff, alejandra, deadnix, statix, keep-sorted, tombi), pyright, actionlint, eclint, flake-checker and a merge conflict check.
+`devenv test` runs treefmt (ruff, alejandra, deadnix, statix, keep-sorted, tombi), pyright, actionlint, eclint and a merge conflict check.
 
 - `src/hilot/domain/`: entities, value objects, errors and the interfaces of the adapters and repositories
 - `src/hilot/application/`: use cases
