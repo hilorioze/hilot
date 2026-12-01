@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any, ClassVar
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import ClientSession
 
@@ -77,7 +78,7 @@ class SynthIDAttestor:
     }
 
     _UPLOAD_URL: ClassVar[str] = "https://content-push.googleapis.com/upload/"
-    _DETECTION_URL: ClassVar[str] = f"{ORIGIN}/_/WatermarkApp/data/batchexecute?rpcids=TZRKo"
+    _BATCHEXECUTE_URL: ClassVar[str] = f"{ORIGIN}/_/WatermarkApp/data/batchexecute"
 
     # the attestation script loads with the page and needs a moment before it attests anything
     _SETTLE_DELAY: ClassVar[float] = 1.5
@@ -219,13 +220,14 @@ class SynthIDAttestor:
 
         if url.startswith(self._UPLOAD_URL):
             await self._fulfill_upload(event)
-        elif url.startswith(self._DETECTION_URL) and self._detection is not None:
+        elif self._detection is not None and self._is_detection(event):
             # the request goes out from the detector with the account's id token instead
             self._detection.set_result(
                 DetectionRequest(
                     url=url,
                     headers=self._read_headers(event),
                     body=event["request"]["postData"],
+                    rpc_id=parse_qs(urlsplit(url).query)["rpcids"][0],
                 )
             )
             self._detection = None
@@ -235,6 +237,15 @@ class SynthIDAttestor:
             )
         else:
             await self._send("Fetch.continueRequest", {"requestId": event["requestId"]})
+
+    # the page renames its rpcs, but only the detection carries the path of the uploaded media
+    def _is_detection(self, event: dict[str, Any]) -> bool:
+        request: dict[str, Any] = event["request"]
+
+        return (
+            request["url"].startswith(self._BATCHEXECUTE_URL)
+            and self._stored_path in parse_qs(request["postData"])["f.req"][0]
+        )
 
     async def _fulfill_upload(self, event: dict[str, Any]) -> None:
         # the detector uploads the media itself, the page only needs the path it got

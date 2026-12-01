@@ -33,6 +33,9 @@ class DetectionRequest:
     headers: dict[str, str]
     body: str
 
+    # the response names the result by the rpc of its request
+    rpc_id: str
+
 
 class SynthIDClient:
     # the page's own credentials of the upload service
@@ -114,4 +117,4 @@ class SynthIDClient:
             headers={**request.headers, self._AUTHORIZATION_HEADER: json.dumps(authorization)},
             raise_for_status=True,
         ) as response:
-            return parse_response(await response.text())
+            return parse_response(await response.text(), rpc_id=request.rpc_id)

@@ -41,8 +41,8 @@ _GOOGLE_PROVIDER: int = 1
 _NAMED_PROVIDER: int = 2
 
 
-def parse_response(text: str) -> WatermarkCheck:
-    response: list[Any] = _read_response(text)
+def parse_response(text: str, *, rpc_id: str) -> WatermarkCheck:
+    response: list[Any] = _read_response(text, rpc_id=rpc_id)
     quota: list[Any] | None = _get_field(response, 7)
 
     # a quota error comes in place of the result, with the duration until the quota resets
@@ -59,20 +59,21 @@ def parse_response(text: str) -> WatermarkCheck:
     return _parse_result(_get_field(response, 5)[0])
 
 
-def _read_response(text: str) -> list[Any]:
+def _read_response(text: str, *, rpc_id: str) -> list[Any]:
     # a streamed batchexecute response is a guard line, then chunks of a length line and a json line
     for line in text.splitlines():
         if not line.startswith("[["):
             continue
 
         for entry in json.loads(line):
-            if entry[:2] != ["wrb.fr", "TZRKo"]:
+            if entry[:2] != ["wrb.fr", rpc_id]:
                 continue
 
             if entry[2] is None:
                 raise DetectionRefusedError(entry[5])
 
-            return json.loads(entry[2])
+            # the watermark result comes first, the content credentials of the media second
+            return _get_field(json.loads(entry[2]), 1)
 
     raise DetectionRefusedError(None)
 
