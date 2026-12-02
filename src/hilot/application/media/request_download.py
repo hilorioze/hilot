@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from hilot.application.commands.reply_chain import ReplyChain
 from hilot.domain.interfaces.adapters.download_scheduler import DownloadScheduler
 from hilot.domain.interfaces.adapters.failure_formatter import FailureFormatter
 from hilot.domain.interfaces.adapters.messenger import (
@@ -17,7 +18,7 @@ from hilot.domain.value_objects.message import (
     AnswerKind,
     CommandAnswer,
     Link,
-    MessageId,
+    MessageContent,
     SourceMessage,
 )
 from hilot.domain.value_objects.text import RichText
@@ -29,15 +30,14 @@ from .links import SupportedLinkFinder
 class RequestDownloadDTO:
     source: SourceMessage
     trigger: DownloadTrigger
-
-    links: list[Link]
-    reply_to: MessageId
+    content: MessageContent
 
 
 class RequestDownload:
     def __init__(
         self,
         *,
+        reply_chain: ReplyChain,
         link_finder: SupportedLinkFinder,
         progress_indicator: ProgressIndicator,
         command_answerer: CommandAnswerer,
@@ -45,6 +45,7 @@ class RequestDownload:
         upload_limit_reader: UploadLimitReader,
         download_scheduler: DownloadScheduler,
     ) -> None:
+        self._reply_chain: ReplyChain = reply_chain
         self._link_finder: SupportedLinkFinder = link_finder
         self._progress_indicator: ProgressIndicator = progress_indicator
         self._command_answerer: CommandAnswerer = command_answerer
@@ -53,14 +54,26 @@ class RequestDownload:
         self._download_scheduler: DownloadScheduler = download_scheduler
 
     async def __call__(self, data: RequestDownloadDTO) -> None:
-        links: list[Link] = await self._link_finder.find_supported_links(data.links)
+        content: MessageContent = (
+            # links no extractor takes count too, the answer tells there's nothing to download
+            await self._reply_chain.find(
+                content=data.content, takes=lambda content: bool(content.links)
+            )
+            # a message with links downloads them by itself, never the links of the messages it replies to
+            if data.trigger == DownloadTrigger.COMMAND
+            else data.content
+        )
+        links: list[Link] = await self._link_finder.find_supported_links(content.links)
 
         request: DownloadRequest = DownloadRequest(
             source=data.source,
             trigger=data.trigger,
             purpose=DownloadPurpose.DELIVERY,
             links=links,
-            reply_to=data.reply_to,
+            # the media stays in the chat of the source, where a message replied to from another chat isn't
+            reply_to=content.location.message_id
+            if content.location.chat_id == data.source.chat_id
+            else data.source.message_id,
             size_limit=self._upload_limit_reader.get_upload_limit(),
         )
 

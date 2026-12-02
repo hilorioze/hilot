@@ -7,8 +7,9 @@ from hilot.domain.value_objects.message import (
     AccountId,
     ChatId,
     CommandAnswer,
+    ContentLocation,
     Link,
-    MediaLocation,
+    MessageContent,
     MessageId,
     SourceMessage,
 )
@@ -26,11 +27,15 @@ class MessageReader(Protocol):
     async def message_exists(self, source: SourceMessage) -> bool: ...
 
 
+class MessageContentReader(Protocol):
+    async def read_content(self, location: ContentLocation) -> MessageContent: ...
+
+
 class MessageMediaReader(Protocol):
-    async def read_media(self, location: MediaLocation) -> AttachedMedia | None: ...
+    async def read_media(self, location: ContentLocation) -> AttachedMedia | None: ...
 
     # the media of the album the message is in, or its own media alone
-    async def read_album(self, location: MediaLocation) -> list[AttachedMedia]: ...
+    async def read_album(self, location: ContentLocation) -> list[AttachedMedia]: ...
 
     async def download_media(self, *, media: AttachedMedia, directory: Path) -> Path: ...
 

@@ -54,7 +54,7 @@ class DownloadTrigger(StrEnum):
     # a message with links, downloaded by itself
     LINK = "link"
 
-    # `.dl` or `.synth` of the owner or of the other side of a private chat, with links of its own or in reply to a message with links
+    # `.dl` or `.synth` of the owner or of the other side of a private chat, with links of its own or down the messages it replies to
     COMMAND = "command"
 
 

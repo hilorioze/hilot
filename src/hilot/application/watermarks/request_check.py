@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.links import SupportedLinkFinder
 from hilot.domain.entities.cached_watermark_check import CachedWatermarkCheck
 from hilot.domain.entities.telegram_file_hash import TelegramFileHash
@@ -31,7 +32,7 @@ from hilot.domain.value_objects.message import (
     AnswerKind,
     CommandAnswer,
     Link,
-    MediaLocation,
+    MessageContent,
     SourceMessage,
 )
 from hilot.domain.value_objects.text import RichText
@@ -51,16 +52,14 @@ from .media import find_media_failure
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RequestWatermarkCheckDTO:
     source: SourceMessage
-
-    # a command with links of its own checks their media, one without them the media it replies to with the rest of its album, or else the links there
-    media_location: MediaLocation | None
-    links: list[Link]
+    content: MessageContent
 
 
 class RequestWatermarkCheck:
     def __init__(
         self,
         *,
+        reply_chain: ReplyChain,
         media_reader: MessageMediaReader,
         media_matcher: DetectableMediaMatcher,
         link_finder: SupportedLinkFinder,
@@ -76,6 +75,7 @@ class RequestWatermarkCheck:
         check_scheduler: WatermarkCheckScheduler,
         reply_scheduler: WatermarkReplyScheduler,
     ) -> None:
+        self._reply_chain: ReplyChain = reply_chain
         self._media_reader: MessageMediaReader = media_reader
         self._media_matcher: DetectableMediaMatcher = media_matcher
         self._link_finder: SupportedLinkFinder = link_finder
@@ -96,10 +96,14 @@ class RequestWatermarkCheck:
         self._reply_scheduler: WatermarkReplyScheduler = reply_scheduler
 
     async def __call__(self, data: RequestWatermarkCheckDTO) -> None:
+        # media of a type the detector can't take and links no extractor takes count too, the answer tells about them
+        content: MessageContent = await self._reply_chain.find(
+            content=data.content, takes=lambda content: content.has_media or bool(content.links)
+        )
+
+        # a message is checked by its media with the rest of its album, or else by the media of its links
         media: list[AttachedMedia] = (
-            await self._media_reader.read_album(data.media_location)
-            if data.media_location is not None
-            else []
+            await self._media_reader.read_album(content.location) if content.has_media else []
         )
 
         if media:
@@ -107,7 +111,7 @@ class RequestWatermarkCheck:
 
             return
 
-        links: list[Link] = await self._link_finder.find_supported_links(data.links)
+        links: list[Link] = await self._link_finder.find_supported_links(content.links)
 
         if not links:
             await self._reply_failure(source=data.source, failure=WatermarkFailure.NO_MEDIA)

@@ -59,8 +59,8 @@ from hilot.domain.value_objects.message import (
     AnswerEntry,
     AnswerKind,
     CommandAnswer,
+    ContentLocation,
     Link,
-    MediaLocation,
     MessageId,
     SourceMessage,
 )
@@ -565,7 +565,7 @@ class DeliverMedia:
         # the message gives a fresh file reference
         try:
             attached: AttachedMedia | None = await self._message_media_reader.read_media(
-                MediaLocation(
+                ContentLocation(
                     chat_id=cached_file.chat_id,
                     message_id=cached_file.message_id,
                     is_external_reply=False,

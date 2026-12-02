@@ -52,9 +52,9 @@ class SourceMessage:
         return self.is_private
 
 
-# a message holds its media, or telegram copies it into a reply when the replied message is in a chat the account can't open
+# a message holds its media and links, or telegram copies a part of them into a reply when the replied message is in a chat the account can't open
 @dataclass(frozen=True, slots=True, kw_only=True)
-class MediaLocation:
+class ContentLocation:
     chat_id: ChatId
     message_id: MessageId
 
@@ -68,6 +68,19 @@ class Link:
     # the link as written in the message text and its utf-16 offset, to quote it in replies
     text: str
     offset: int
+
+
+# what a command can take from a message, and the message it replies to
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MessageContent:
+    location: ContentLocation
+
+    links: list[Link]
+    # a file, so not a link preview, a poll or a location
+    has_media: bool
+
+    # the replied message, or its copy in the reply when the account can't open its chat; a copy replies to nothing
+    reply: ContentLocation | None
 
 
 class AnswerKind(StrEnum):

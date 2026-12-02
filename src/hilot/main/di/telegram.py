@@ -10,6 +10,7 @@ from hilot.domain.interfaces.adapters.messenger import (
     MediaRefresher,
     MediaSender,
     MediaUploader,
+    MessageContentReader,
     MessageLinkReader,
     MessageMediaReader,
     MessageReader,
@@ -70,6 +71,7 @@ class TelegramProvider(Provider):
         provides=AnyOf[
             ProgressIndicator,
             MessageReader,
+            MessageContentReader,
             MessageMediaReader,
             UploadLimitReader,
             CaptionLimitReader,

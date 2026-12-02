@@ -4,10 +4,9 @@ import mimetypes
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any, ClassVar, cast, override
+from typing import ClassVar, cast, override
 
 from pyrogram import Client, types
-from pyrogram.enums import MessageMediaType
 from pyrogram.errors import (
     ChannelPrivate,
     FileReferenceExpired,
@@ -66,6 +65,7 @@ from hilot.domain.interfaces.adapters.messenger import (
     MediaRefresher,
     MediaSender,
     MediaUploader,
+    MessageContentReader,
     MessageLinkReader,
     MessageMediaReader,
     MessageReader,
@@ -80,26 +80,28 @@ from hilot.domain.interfaces.adapters.messenger import (
 from hilot.domain.value_objects.media import (
     AttachedMedia,
     FileId,
-    FileUniqueId,
     MediaKind,
     OutgoingMedia,
     StoredMedia,
 )
 from hilot.domain.value_objects.message import (
     ChatId,
+    ContentLocation,
     Link,
-    MediaLocation,
+    MessageContent,
     MessageId,
     SourceMessage,
 )
 from hilot.domain.value_objects.text import RichText, TextStyle
 
+from .parsing import parse_attached_media, parse_content, parse_external_copy
 from .random_id import ANSWER_PART, get_random_id
 
 
 class KurigramMessenger(
     ProgressIndicator,
     MessageReader,
+    MessageContentReader,
     MessageMediaReader,
     UploadLimitReader,
     CaptionLimitReader,
@@ -137,8 +139,6 @@ class KurigramMessenger(
         MediaKind.AUDIO: SendMessageUploadDocumentAction,
     }
 
-    _UNKNOWN_MIME_TYPE: ClassVar[str] = "application/octet-stream"
-
     # telegram shows a chat action for about 5 seconds, so it's repeated while the upload lasts
     _UPLOAD_ACTION_INTERVAL: ClassVar[float] = 4
 
@@ -162,26 +162,44 @@ class KurigramMessenger(
     @override
     async def message_exists(self, source: SourceMessage) -> bool:
         try:
-            await self._get_message(chat_id=source.chat_id, message_id=source.message_id)
+            await self._get_message(
+                chat_id=source.chat_id, message_id=source.message_id, replies=0
+            )
         except MessageGoneError:
             return False
 
         return True
 
     @override
-    async def read_media(self, location: MediaLocation) -> AttachedMedia | None:
-        message: types.Message = await self._get_message(
-            chat_id=location.chat_id, message_id=location.message_id
+    async def read_content(self, location: ContentLocation) -> MessageContent:
+        if location.is_external_reply:
+            return parse_external_copy(
+                await self._get_message(
+                    chat_id=location.chat_id, message_id=location.message_id, replies=0
+                )
+            )
+
+        # the replied message tells where the chain of replies goes on
+        return parse_content(
+            await self._get_message(
+                chat_id=location.chat_id, message_id=location.message_id, replies=1
+            )
         )
 
-        return self._read_attached_media(
+    @override
+    async def read_media(self, location: ContentLocation) -> AttachedMedia | None:
+        message: types.Message = await self._get_message(
+            chat_id=location.chat_id, message_id=location.message_id, replies=0
+        )
+
+        return parse_attached_media(
             message.external_reply if location.is_external_reply else message
         )
 
     @override
-    async def read_album(self, location: MediaLocation) -> list[AttachedMedia]:
+    async def read_album(self, location: ContentLocation) -> list[AttachedMedia]:
         message: types.Message = await self._get_message(
-            chat_id=location.chat_id, message_id=location.message_id
+            chat_id=location.chat_id, message_id=location.message_id, replies=0
         )
 
         # a reply from another chat carries a copy of one media, without its album
@@ -195,31 +213,7 @@ class KurigramMessenger(
             else [message]
         )
 
-        return [
-            media for item in messages if (media := self._read_attached_media(item)) is not None
-        ]
-
-    def _read_attached_media(
-        self, holder: types.Message | types.ExternalReplyInfo | None
-    ) -> AttachedMedia | None:
-        if holder is None or holder.media is None:
-            return None
-
-        # the media types are named like the attributes holding them, the same on a message and an external reply, and a poll or a location has no file
-        media: Any = getattr(holder, holder.media.value)
-
-        if getattr(media, "file_id", None) is None:
-            return None
-
-        return AttachedMedia(
-            file_id=FileId(media.file_id),
-            file_unique_id=FileUniqueId(media.file_unique_id),
-            # telegram keeps every photo as a jpeg, so it has no type of its own
-            mime_type="image/jpeg"
-            if holder.media == MessageMediaType.PHOTO
-            else media.mime_type or self._UNKNOWN_MIME_TYPE,
-            size=media.file_size,
-        )
+        return [media for item in messages if (media := parse_attached_media(item)) is not None]
 
     @override
     async def download_media(self, *, media: AttachedMedia, directory: Path) -> Path:
@@ -317,7 +311,11 @@ class KurigramMessenger(
     async def attach_media(self, *, source: SourceMessage, media: OutgoingMedia) -> None:
         message: RawMessage = cast(
             RawMessage,
-            (await self._get_message(chat_id=source.chat_id, message_id=source.message_id)).raw,
+            (
+                await self._get_message(
+                    chat_id=source.chat_id, message_id=source.message_id, replies=0
+                )
+            ).raw,
         )
 
         # a redelivered media finds itself already in place
@@ -342,7 +340,7 @@ class KurigramMessenger(
     @override
     async def refresh_media(self, cached_file: CachedFile) -> FileId:
         message: types.Message = await self._get_message(
-            chat_id=cached_file.chat_id, message_id=cached_file.message_id
+            chat_id=cached_file.chat_id, message_id=cached_file.message_id, replies=0
         )
 
         # the media kinds are named like the message attributes holding them
@@ -487,10 +485,12 @@ class KurigramMessenger(
             finally:
                 progress_task.cancel()
 
-    async def _get_message(self, *, chat_id: ChatId, message_id: MessageId) -> types.Message:
+    async def _get_message(
+        self, *, chat_id: ChatId, message_id: MessageId, replies: int
+    ) -> types.Message:
         try:
             message: types.Message | None = await self._client.get_messages(
-                chat_id=chat_id, message_ids=message_id, replies=0
+                chat_id=chat_id, message_ids=message_id, replies=replies
             )
         except ChannelPrivate as error:
             raise MessageGoneError from error

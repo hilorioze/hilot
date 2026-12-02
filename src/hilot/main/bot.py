@@ -12,6 +12,7 @@ from dishka import (
 from pyrogram import Client
 
 from hilot.application.check_ins.check_in import RunCheckIn
+from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.deliver import DeliverMedia
 from hilot.application.media.links import SupportedLinkFinder
 from hilot.application.media.request_download import RequestDownload
@@ -61,6 +62,7 @@ from .worker import configure_logging, run_worker
 class _InteractorProvider(Provider):
     scope = Scope.REQUEST
 
+    reply_chain = provide(ReplyChain)
     link_finder = provide(SupportedLinkFinder)
 
     interactors = provide_all(

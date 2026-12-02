@@ -8,14 +8,15 @@ from hilot.application.transcriptions.request import (
 )
 from hilot.domain.value_objects.message import AccountId
 from hilot.domain.value_objects.transcription import TranscriptionTrigger
+from hilot.infrastructure.telegram.parsing import parse_content
 from hilot.presentation.telegram.filters import CALLER, BotChatFilter
-from hilot.presentation.telegram.parsing import parse_media_location, parse_source
+from hilot.presentation.telegram.parsing import parse_source
 from hilot.presentation.telegram.router import Router
 
 router: Router = Router()
 
 
-# the command transcribes the media it replies to, or the one it's the caption of
+# the command transcribes the media it's the caption of, or else of the nearest message down its replies with any
 @router.on_message(CALLER & filters.command(["stt"], prefixes="."))
 async def request_transcription(
     _: Client,
@@ -27,7 +28,7 @@ async def request_transcription(
         RequestTranscriptionDTO(
             source=parse_source(message=message, account_id=account_id),
             trigger=TranscriptionTrigger.COMMAND,
-            media_location=parse_media_location(message),
+            content=parse_content(message),
         )
     )
 
@@ -44,6 +45,6 @@ async def transcribe_voice(
         RequestTranscriptionDTO(
             source=parse_source(message=message, account_id=account_id),
             trigger=TranscriptionTrigger.MEDIA,
-            media_location=parse_media_location(message),
+            content=parse_content(message),
         )
     )

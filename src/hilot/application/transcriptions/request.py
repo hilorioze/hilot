@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from hilot.application.commands.reply_chain import ReplyChain
 from hilot.domain.entities.cached_transcript import CachedTranscript
 from hilot.domain.interfaces.adapters.file_storage import FileStorage
 from hilot.domain.interfaces.adapters.messenger import (
@@ -21,7 +22,7 @@ from hilot.domain.value_objects.message import (
     AnswerEntry,
     AnswerKind,
     CommandAnswer,
-    MediaLocation,
+    MessageContent,
     SourceMessage,
 )
 from hilot.domain.value_objects.text import RichText
@@ -37,14 +38,14 @@ from hilot.domain.value_objects.transcription import (
 class RequestTranscriptionDTO:
     source: SourceMessage
     trigger: TranscriptionTrigger
-
-    media_location: MediaLocation
+    content: MessageContent
 
 
 class RequestTranscription:
     def __init__(
         self,
         *,
+        reply_chain: ReplyChain,
         media_reader: MessageMediaReader,
         command_answerer: CommandAnswerer,
         progress_indicator: ProgressIndicator,
@@ -56,6 +57,7 @@ class RequestTranscription:
         cached_transcript_repository: CachedTranscriptRepository,
         uow: UnitOfWork,
     ) -> None:
+        self._reply_chain: ReplyChain = reply_chain
         self._media_reader: MessageMediaReader = media_reader
         self._command_answerer: CommandAnswerer = command_answerer
         self._progress_indicator: ProgressIndicator = progress_indicator
@@ -70,7 +72,13 @@ class RequestTranscription:
         self._uow: UnitOfWork = uow
 
     async def __call__(self, data: RequestTranscriptionDTO) -> None:
-        media: AttachedMedia | None = await self._media_reader.read_media(data.media_location)
+        # media without speech, like a photo, stops the command too, with nothing to transcribe
+        content: MessageContent = await self._reply_chain.find(
+            content=data.content, takes=lambda content: content.has_media
+        )
+        media: AttachedMedia | None = (
+            await self._media_reader.read_media(content.location) if content.has_media else None
+        )
 
         if media is None or not media.may_hold_speech():
             await self._command_answerer.answer_command(
