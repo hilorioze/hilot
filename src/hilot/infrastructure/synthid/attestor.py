@@ -31,6 +31,25 @@ async (row) => {
 }
 """
 
+# firebase saves the restored session with an access token once the page is signed in, and deletes the one it can't restore
+_WAIT_FOR_SIGN_IN: str = """
+async (key) => {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open("firebaseLocalStorageDb", 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = reject;
+  });
+  const readSession = () => new Promise((resolve, reject) => {
+    const request = db.transaction("firebaseLocalStorage").objectStore("firebaseLocalStorage").get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = reject;
+  });
+  while ((await readSession())?.value.stsTokenManager.accessToken === null) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+"""
+
 # the page asks a browser to agree to its terms before the first detection, and keeps on detecting after the agreement
 _AGREE_TO_TERMS: str = """
 new MutationObserver(() => document.querySelector("terms-of-service .agree-btn")?.click()).observe(document, {
@@ -155,11 +174,13 @@ class SynthIDAttestor:
             self._uid = None
 
     async def _sign_in(self, account: DetectionAccount) -> None:
+        session_key: str = f"firebase:authUser:{FIREBASE_API_KEY}:[DEFAULT]"
+
         await self._navigate()
         await self._call_function(
             _RESTORE_SESSION,
             {
-                "fbase_key": f"firebase:authUser:{FIREBASE_API_KEY}:[DEFAULT]",
+                "fbase_key": session_key,
                 "value": {
                     "uid": account.uid,
                     # firebase refreshes the missing id token and the rest of the user before using them
@@ -179,6 +200,9 @@ class SynthIDAttestor:
 
         # firebase reads its session only on loading
         await self._navigate()
+
+        async with asyncio.timeout(self._TIMEOUT):
+            await self._call_function(_WAIT_FOR_SIGN_IN, session_key)
 
         self._uid = account.uid
 
