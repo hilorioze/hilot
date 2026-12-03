@@ -62,6 +62,9 @@ class SynthIDLoginWatcher:
 
             yield watcher
 
+    def add_close_callback(self, callback: Callable[[], None]) -> None:
+        self._cdp.add_close_callback(callback)
+
     async def _handle_attach(self, event: dict[str, Any]) -> None:
         session_id: str = event["sessionId"]
 

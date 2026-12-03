@@ -56,7 +56,7 @@ from .di.s3 import S3Provider
 from .di.telegram import SessionProvider, TelegramProvider
 from .di.transcriptions import CachedTranscriptProvider
 from .di.watermarks import CachedWatermarkCheckProvider, DetectableMediaMatcherProvider
-from .worker import configure_logging, run_worker
+from .worker import configure_logging, create_shutdown_event, run_worker
 
 
 class _InteractorProvider(Provider):
@@ -139,6 +139,7 @@ async def run() -> None:
                 get_watermark_reply_route(account_id): reply_watermark_check,
                 get_transcription_reply_route(account_id): reply_transcription,
             },
+            shutdown=create_shutdown_event(),
         )
 
         # the check-ins never finish; stop them with the worker

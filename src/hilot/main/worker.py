@@ -29,6 +29,7 @@ async def run_worker(
     container: AsyncContainer,
     config: WorkerConfig,
     tasks: dict[Route, Callable[..., Coroutine[Any, Any, None]]],
+    shutdown: asyncio.Event,
 ) -> None:
     broker: AsyncBroker = await container.get(AsyncBroker)
 
@@ -49,7 +50,7 @@ async def run_worker(
     )
 
     async with _serve_http(config.http):
-        await receiver.listen(_create_shutdown_event())
+        await receiver.listen(shutdown)
 
 
 @asynccontextmanager
@@ -64,7 +65,7 @@ async def _serve_http(config: HTTPConfig) -> AsyncGenerator[None]:
     await runner.cleanup()
 
 
-def _create_shutdown_event() -> asyncio.Event:
+def create_shutdown_event() -> asyncio.Event:
     shutdown: asyncio.Event = asyncio.Event()
     loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
 

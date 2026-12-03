@@ -16,7 +16,7 @@ from .di.media import WorkspaceProvider
 from .di.queue import QueueProvider
 from .di.s3 import S3Provider
 from .di.transcriptions import SpeechRecognizerProvider
-from .worker import configure_logging, run_worker
+from .worker import configure_logging, create_shutdown_event, run_worker
 
 
 class _InteractorProvider(Provider):
@@ -46,6 +46,7 @@ async def run() -> None:
         container=container,
         config=schema.transcriber,
         tasks={TRANSCRIPTION_ROUTE: transcribe_speech},
+        shutdown=create_shutdown_event(),
     )
 
     await container.close()

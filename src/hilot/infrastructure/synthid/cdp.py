@@ -1,8 +1,8 @@
 import asyncio
 import itertools
 from collections.abc import AsyncGenerator, Callable, Coroutine
-from contextlib import asynccontextmanager
-from typing import Any
+from contextlib import asynccontextmanager, suppress
+from typing import Any, ClassVar
 
 from aiohttp import ClientSession, ClientWebSocketResponse, WSMsgType
 
@@ -19,6 +19,9 @@ class BrowserClosedError(CDPError):
 
 # a connection to a browser over the chrome devtools protocol, with flat sessions of its targets
 class CDPConnection:
+    # a hung page never answers
+    _TIMEOUT: ClassVar[float] = 30
+
     def __init__(self, websocket: ClientWebSocketResponse) -> None:
         self._websocket: ClientWebSocketResponse = websocket
         self._ids: itertools.count[int] = itertools.count(1)
@@ -28,6 +31,8 @@ class CDPConnection:
 
         # an event handler sends commands itself, so it runs apart from the reading
         self._handler_tasks: set[asyncio.Task[None]] = set()
+
+        self._reading: asyncio.Task[None] = asyncio.create_task(self._read())
 
     @classmethod
     @asynccontextmanager
@@ -41,13 +46,14 @@ class CDPConnection:
         ) as websocket:
             connection: CDPConnection = cls(websocket)
 
-            async with asyncio.TaskGroup() as group:
-                reading: asyncio.Task[None] = group.create_task(connection._read())
+            try:
+                yield connection
+            finally:
+                connection._reading.cancel()
 
-                try:
-                    yield connection
-                finally:
-                    reading.cancel()
+                # a lost connection raises its error
+                with suppress(asyncio.CancelledError):
+                    await connection._reading
 
     def on(self, method: str, handler: EventHandler, *, session_id: str | None = None) -> None:
         self._handlers[method, session_id] = handler
@@ -55,9 +61,15 @@ class CDPConnection:
     def off(self, method: str, *, session_id: str | None = None) -> None:
         del self._handlers[method, session_id]
 
+    def add_close_callback(self, callback: Callable[[], None]) -> None:
+        self._reading.add_done_callback(lambda _: callback())
+
     async def send(
         self, method: str, params: dict[str, Any] | None = None, *, session_id: str | None = None
     ) -> dict[str, Any]:
+        if self._reading.done():
+            raise BrowserClosedError
+
         message_id: int = next(self._ids)
         response: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._responses[message_id] = response
@@ -67,11 +79,20 @@ class CDPConnection:
         if session_id is not None:
             message["sessionId"] = session_id
 
-        await self._websocket.send_json(message)
+        async with asyncio.timeout(self._TIMEOUT):
+            await self._websocket.send_json(message)
 
-        return await response
+            return await response
 
     async def _read(self) -> None:
+        try:
+            await self._dispatch()
+        finally:
+            for response in self._responses.values():
+                if not response.done():
+                    response.set_exception(BrowserClosedError())
+
+    async def _dispatch(self) -> None:
         async for message in self._websocket:
             if message.type != WSMsgType.TEXT:
                 break

@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import json
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any, ClassVar
@@ -147,6 +147,9 @@ class SynthIDAttestor:
             await attestor._send("Fetch.enable", {"patterns": [{"urlPattern": "*"}]})
 
             yield attestor
+
+    def add_close_callback(self, callback: Callable[[], None]) -> None:
+        self._cdp.add_close_callback(callback)
 
     # the page attests for any account, so it stays signed in to the first one it's given
     async def attest(

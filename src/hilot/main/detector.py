@@ -8,6 +8,7 @@ from hilot.application.watermarks.add_account import AddDetectionAccount
 from hilot.application.watermarks.check import CheckWatermark
 from hilot.application.watermarks.report_failure import ReportWatermarkFailure
 from hilot.infrastructure.queue.routes import WATERMARK_ROUTE, Route
+from hilot.infrastructure.synthid.attestor import SynthIDAttestor
 from hilot.infrastructure.synthid.login_watcher import SynthIDLoginWatcher
 from hilot.presentation.browser.logins import add_detection_account
 from hilot.presentation.taskiq.watermarks import check_watermark
@@ -30,7 +31,7 @@ from .di.watermarks import (
     DetectionAccountProvider,
     WatermarkDetectorProvider,
 )
-from .worker import configure_logging, run_worker
+from .worker import configure_logging, create_shutdown_event, run_worker
 
 
 class _InteractorProvider(Provider):
@@ -65,17 +66,29 @@ async def run() -> None:
         },
     )
 
-    # the accounts come from signing in to synthid.com in the browser
-    async with SynthIDLoginWatcher.open(
-        session=await container.get(ClientSession),
-        cdp_url=schema.detector.browser_url,
-        on_login=partial(add_detection_account, container=container),
-    ):
-        await run_worker(
-            container=container, config=schema.detector, tasks={WATERMARK_ROUTE: check_watermark}
-        )
+    shutdown: asyncio.Event = create_shutdown_event()
 
-    await container.close()
+    try:
+        # without its browser the detector finishes the running checks and exits, for systemd to start it again
+        attestor: SynthIDAttestor = await container.get(SynthIDAttestor)
+        attestor.add_close_callback(shutdown.set)
+
+        # the accounts come from signing in to synthid.com in the browser
+        async with SynthIDLoginWatcher.open(
+            session=await container.get(ClientSession),
+            cdp_url=schema.detector.browser_url,
+            on_login=partial(add_detection_account, container=container),
+        ) as login_watcher:
+            login_watcher.add_close_callback(shutdown.set)
+
+            await run_worker(
+                container=container,
+                config=schema.detector,
+                tasks={WATERMARK_ROUTE: check_watermark},
+                shutdown=shutdown,
+            )
+    finally:
+        await container.close()
 
 
 def main() -> None:

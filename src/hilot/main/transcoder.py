@@ -19,7 +19,7 @@ from .di.media import DiskSpaceProvider, FfmpegProvider, WorkspaceProvider
 from .di.queue import QueueProvider
 from .di.s3 import S3Provider
 from .di.stored_file import StoredFileProvider
-from .worker import configure_logging, run_worker
+from .worker import configure_logging, create_shutdown_event, run_worker
 
 
 class _InteractorProvider(Provider):
@@ -51,7 +51,10 @@ async def run() -> None:
     )
 
     await run_worker(
-        container=container, config=schema.transcoder, tasks={TRANSCODE_ROUTE: transcode_media}
+        container=container,
+        config=schema.transcoder,
+        tasks={TRANSCODE_ROUTE: transcode_media},
+        shutdown=create_shutdown_event(),
     )
 
     await container.close()
