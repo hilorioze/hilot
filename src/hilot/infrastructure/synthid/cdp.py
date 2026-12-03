@@ -81,6 +81,10 @@ class CDPConnection:
             if "id" in data:
                 response: asyncio.Future[dict[str, Any]] = self._responses.pop(data["id"])
 
+                # the browser still answers a command whose sender timed out
+                if response.cancelled():
+                    continue
+
                 if "error" in data:
                     response.set_exception(CDPError(data["error"]["message"]))
                 else:
