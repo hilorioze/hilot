@@ -35,7 +35,7 @@ jobs:
 
       - id: update-telegram-app
         # the default bash of github actions with the apk tools
-        shell: nix shell --inputs-from . nixpkgs#aapt nixpkgs#apksigner nixpkgs#jadx --command bash --noprofile --norc -eo pipefail {0}
+        shell: nix shell --inputs-from . nixpkgs#aapt nixpkgs#apksigner nixpkgs#jadx nixpkgs#openssl --command bash --noprofile --norc -eo pipefail {0}
         run: |
           apk=$RUNNER_TEMP/Telegram.apk
 
@@ -45,7 +45,7 @@ jobs:
           read -r package_id version_code version_name <<<"$(
             aapt2 dump badging $apk | sed --quiet "1s/^package: name='\([^']*\)' versionCode='\([^']*\)' versionName='\([^']*\)'.*/\1 \2 \3/p"
           )"
-          certificate_fingerprint=$(apksigner verify --print-certs $apk | sed --quiet 's/^Signer #1 certificate SHA-256 digest: //p' | tr a-f A-F)
+          certificate_fingerprint=$(apksigner verify --print-certs-pem $apk | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*=//; s/://g') # the text labels of `--print-certs` change between apksigner versions, the pem doesn't
 
           # `ConnectionsManager` passes the layer it talks to `init`, r8 keeps their names for the jni methods
           # `--no-replace-consts` leaves the layer a number, not a field of the same value like `NotificationCenter.channelStarsUpdated` in 12.8.3; 3 means some method of another class failed to decompile
