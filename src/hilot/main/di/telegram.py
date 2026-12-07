@@ -1,5 +1,6 @@
 from dishka import AnyOf, Provider, Scope, from_context, provide
 from pyrogram import Client
+from pyrogram.raw.all import layer
 from pyrogram.storage.storage import Storage
 
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
@@ -52,7 +53,10 @@ class TelegramProvider(Provider):
         return create_client(
             api_id=config.api_id,
             api_hash=config.api_hash,
-            app_version=config.app_version,
+            # the version that talks the layer of kurigram; android skips some layers, then the newest before it
+            app_version=config.app_versions[
+                max(app_layer for app_layer in config.app_versions if app_layer <= layer)
+            ],
             package_id=config.package_id,
             certificate_fingerprint=config.certificate_fingerprint,
             installer=config.installer,

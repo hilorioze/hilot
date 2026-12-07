@@ -68,35 +68,41 @@ jobs:
           # each fails with its name when the output it comes from changes
           : ${package_id:?} ${version_code:?} ${version_name:?} ${certificate_fingerprint:?} ${kurigram_layer:?}
 
-          # the version claims the layer of its app, so it waits for a kurigram with the same one
-          if (( app_layer != kurigram_layer )); then
-            printf '::notice::telegram %s talks layer %d, kurigram layer %d\n' "$version_name" $app_layer $kurigram_layer
+          app_versions=$(python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("hilot.toml", "rb"))["telegram"]["app_versions"]))')
 
-            exit 0
-          fi
+          # the apk is the newest release and usually ahead of kurigram, so its layer is there before kurigram talks it; a layer the apk skipped between runs takes the version of the one before
+          app_versions=$(jq --compact-output --arg layer $app_layer --arg version "$version_name ($version_code)" '.[$layer] = $version' <<<"$app_versions")
 
-          # the version telegram for android sends, see https://github.com/DrKLO/Telegram/blob/7be672ead283d022812d75c729d3a04dd4c2a2c6/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java#L233
-          app_version="$version_name ($version_code)"
+          # hilot takes the version of kurigram's layer or the newest before it when android skipped the layer; the older ones can't come back
+          app_versions=$(jq --compact-output --argjson kurigram_layer $kurigram_layer '
+            ([keys[] | tonumber | select(. <= $kurigram_layer)] | max // error("no version of telegram for android talks layer \($kurigram_layer) of kurigram or an older one")) as $used_layer |
+            with_entries(select(.key | tonumber >= $used_layer))
+          ' <<<"$app_versions")
+
+          app_versions_line=$(jq --raw-output 'to_entries | sort_by(.key | tonumber) | map("\(.key) = \(.value | tojson)") | "app_versions = {\(join(", "))}"' <<<"$app_versions")
 
           sed --in-place \
-            --expression "s/^app_version = \".*\"$/app_version = \"$app_version\"/" \
+            --expression "s/^app_versions = {.*}$/$app_versions_line/" \
             --expression "s/^package_id = \".*\"$/package_id = \"$package_id\"/" \
             --expression "s/^certificate_fingerprint = \".*\"$/certificate_fingerprint = \"$certificate_fingerprint\"/" \
             hilot.toml
 
           # `sed` replaces nothing in a line of another format
-          for line in "app_version = \"$app_version\"" "package_id = \"$package_id\"" "certificate_fingerprint = \"$certificate_fingerprint\""; do
+          for line in "$app_versions_line" "package_id = \"$package_id\"" "certificate_fingerprint = \"$certificate_fingerprint\""; do
             grep --quiet --line-regexp --fixed-strings "$line" hilot.toml || { printf '::error::no `%s` in hilot.toml\n' "$line"; exit 1; }
           done
+
+          if git diff --quiet hilot.toml; then
+            exit 0
+          fi
 
           body=$RUNNER_TEMP/telegram-app-body.md
 
           printf '```diff\n%s\n```\n' "$(git diff --unified=0 hilot.toml | tail --lines +5)" >$body
 
-          printf 'app-version=%s\n' "$app_version" >>$GITHUB_OUTPUT
           printf 'body-path=%s\n' $body >>$GITHUB_OUTPUT
 
-      - if: steps.update-telegram-app.outputs.app-version
+      - if: steps.update-telegram-app.outputs.body-path
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ secrets.TELEGRAM_APP_UPDATE_PAT }}
@@ -109,8 +115,8 @@ jobs:
             dependencies
             automated
 
-          commit-message: "chore(deps/telegram): update to ${{ steps.update-telegram-app.outputs.app-version }}"
-          title: "chore(deps/telegram): update to ${{ steps.update-telegram-app.outputs.app-version }}"
+          commit-message: "chore(deps/telegram): update the app versions"
+          title: "chore(deps/telegram): update the app versions"
 
           author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com> # defaults to the user who triggered the run
 

@@ -3,7 +3,8 @@
 api_id = 4
 api_hash = "014b35b6184100b085b0d0572f9b5103"
 
-app_version = "13.3.1 (73469)"
+# the version of telegram for android for each layer, see https://github.com/DrKLO/Telegram/blob/7be672ead283d022812d75c729d3a04dd4c2a2c6/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java#L233
+app_versions = {234 = "13.3.1 (73469)", 235 = "13.4.0 (73719)", 236 = "13.4.4 (74079)", 237 = "13.4.6 (74219)"}
 package_id = "org.telegram.messenger.web"
 certificate_fingerprint = "49C1522548EBACD46CE322B6FD47F6092BB745D0F88082145CAF35E14DCC38E1"
 

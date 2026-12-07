@@ -10,7 +10,8 @@ class TelegramConfig:
     # telegram's test backend
     test_mode: bool = False
 
-    app_version: str
+    # the version telegram for android sends for each layer kurigram may talk
+    app_versions: dict[int, str]
     package_id: str
     certificate_fingerprint: str
 
