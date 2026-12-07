@@ -156,8 +156,37 @@ class KurigramMessenger(
 
     @override
     async def hide_progress(self, source: SourceMessage) -> None:
-        with suppress(MessageNotModified):
-            await self._client.send_reaction(chat_id=source.chat_id, message_id=source.message_id)
+        message: types.Message = await self._get_message(
+            chat_id=source.chat_id, message_id=source.message_id, replies=0
+        )
+
+        # the account's own reactions carry the order they were put on in
+        chosen: list[types.Reaction] = sorted(
+            (
+                reaction
+                for reaction in (message.reactions.reactions if message.reactions else [])
+                if reaction.chosen_order is not None
+            ),
+            key=lambda reaction: cast(int, reaction.chosen_order),
+        )
+
+        # the owner can replace the reaction or take it off from another client
+        if all(reaction.emoji != self._PROGRESS_REACTION for reaction in chosen):
+            return
+
+        # telegram replaces every reaction of the account at once, so the owner's ones are sent again
+        await self._client.send_reaction(
+            chat_id=source.chat_id,
+            message_id=source.message_id,
+            emoji=[
+                # kurigram takes a custom emoji by its document id as a number
+                int(reaction.custom_emoji_id)
+                if reaction.custom_emoji_id
+                else cast(str, reaction.emoji)
+                for reaction in chosen
+                if reaction.emoji != self._PROGRESS_REACTION
+            ],
+        )
 
     @override
     async def message_exists(self, source: SourceMessage) -> bool:
