@@ -63,6 +63,19 @@
 
     {
       matchManagers: [
+        'nix',
+      ],
+
+      matchDepNames: [
+        'nixpkgs',
+      ],
+
+      // keep nixpkgs on the release of nixos-dotfiles; raise together with that release
+      allowedVersions: '/^nixos-26\\.11$/',
+    },
+
+    {
+      matchManagers: [
         'pep621',
       ],
 
