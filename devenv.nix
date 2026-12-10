@@ -189,9 +189,6 @@
       wantedBy = ["devenv:processes:postgres"];
     };
 
-    # ensure generated files (like `.devcontainer/devcontainer.json`) exist before `treefmt` runs to prevent race conditions
-    "devenv:treefmt:run".after = ["devenv:files"];
-
     # give pyright the venv: `devenv:python:uv` exports it only to the tasks that run after it
     "devenv:git-hooks:run".after = ["devenv:python:uv"];
   };
