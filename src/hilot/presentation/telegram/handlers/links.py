@@ -32,7 +32,9 @@ async def request_download_by_command(
 
 
 # the commands of other userbots take links too
-@router.on_message(filters.text & ~COMMAND & ~BotChatFilter() & (filters.me | filters.private))
+@router.on_message(
+    (filters.text | filters.caption) & ~COMMAND & ~BotChatFilter() & (filters.me | filters.private)
+)
 async def request_download(
     _: Client,
     message: Message,
