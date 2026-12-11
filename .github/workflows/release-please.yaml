@@ -1,0 +1,9 @@
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  release-please:
+    uses: hilorioze/nixos-dotfiles/.github/workflows/release-please.yaml@main
+    secrets: inherit # `RELEASE_PLEASE_PAT`

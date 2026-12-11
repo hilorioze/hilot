@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+
+  "release-type": "python",
+
+  "extra-files": [
+    {
+      "type": "toml",
+
+      "path": "uv.lock",
+      "jsonpath": "$.package[?(@.name.value=='hilot')].version"
+    }
+  ],
+
+  "include-component-in-tag": false,
+
+  "pull-request-title-pattern": "chore: release ${version}",
+
+  "packages": {
+    ".": {}
+  }
+}
