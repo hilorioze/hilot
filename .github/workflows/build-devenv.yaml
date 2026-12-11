@@ -25,4 +25,6 @@ jobs:
     permissions:
       id-token: write # required so niks3 can authenticate via oidc
 
+      contents: read # required so the shared workflow can check out the repo
+
     uses: hilorioze/nixos-dotfiles/.github/workflows/build-devenv.yaml@main
