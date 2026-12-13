@@ -8,6 +8,7 @@ from typing import ClassVar
 from hilot.domain.entities.bot_file import BotFile
 from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.delivered_part import DeliveredPart
+from hilot.domain.errors.file_storage import StoredFileGoneError
 from hilot.domain.errors.messenger import (
     AlreadySentError,
     CalledOffError,
@@ -160,8 +161,8 @@ class DeliverMedia:
 
         try:
             is_kept: bool = await self._deliver(data.result)
-        # a cached file whose message is gone is downloaded again, under the same reaction
-        except MessageGoneError:
+        # a cached file whose message is gone or a stored file past its lifetime is downloaded again, under the same reaction
+        except MessageGoneError, StoredFileGoneError:
             await self._download_scheduler.schedule_download(data.result.request)
 
             return

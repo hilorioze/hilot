@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from hilot.domain.interfaces.adapters.file_storage import FileStorageExpiry
 from hilot.domain.interfaces.repositories.cached_transcript import (
     CachedTranscriptExpiryRepository,
 )
@@ -21,6 +22,7 @@ class DeleteExpiredData:
         stored_file_repository: StoredFileRepository,
         delivered_part_repository: DeliveredPartRepository,
         status_message_repository: StatusMessageRepository,
+        file_storage_expiry: FileStorageExpiry,
         uow: UnitOfWork,
     ) -> None:
         self._cached_watermark_check_repository: CachedWatermarkCheckRepository = (
@@ -32,6 +34,7 @@ class DeleteExpiredData:
         self._stored_file_repository: StoredFileRepository = stored_file_repository
         self._delivered_part_repository: DeliveredPartRepository = delivered_part_repository
         self._status_message_repository: StatusMessageRepository = status_message_repository
+        self._file_storage_expiry: FileStorageExpiry = file_storage_expiry
         self._uow: UnitOfWork = uow
 
     async def __call__(self) -> None:
@@ -43,3 +46,5 @@ class DeleteExpiredData:
             await self._stored_file_repository.delete_expired(now)
             await self._delivered_part_repository.delete_expired(now)
             await self._status_message_repository.delete_expired(now)
+
+        await self._file_storage_expiry.delete_expired(now)

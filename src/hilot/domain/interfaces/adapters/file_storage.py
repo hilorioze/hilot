@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -10,3 +11,8 @@ class FileStorage(Protocol):
     async def download(self, *, key: StorageKey, path: Path) -> None: ...
 
     async def delete(self, key: StorageKey) -> None: ...
+
+
+# the files expire by their upload, so the ones a killed task left without a stored file go too
+class FileStorageExpiry(Protocol):
+    async def delete_expired(self, now: datetime) -> None: ...

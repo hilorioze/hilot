@@ -5,8 +5,10 @@ from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.stored_file import StoredFile
 from hilot.domain.errors.disk_space import NotEnoughSpaceError
 from hilot.domain.errors.extraction import DownloadFailedError, TooBigError
+from hilot.domain.errors.file_storage import StoredFileGoneError
 from hilot.domain.interfaces.adapters.delivery_scheduler import DeliveryScheduler
 from hilot.domain.interfaces.adapters.disk_space import DiskSpace
+from hilot.domain.interfaces.adapters.download_scheduler import DownloadScheduler
 from hilot.domain.interfaces.adapters.file_storage import FileStorage
 from hilot.domain.interfaces.adapters.media_lock import MediaLock
 from hilot.domain.interfaces.adapters.media_prober import MediaProber
@@ -36,6 +38,7 @@ class TranscodeMedia:
         media_transcoder: MediaTranscoder,
         media_prober: MediaProber,
         delivery_scheduler: DeliveryScheduler,
+        download_scheduler: DownloadScheduler,
         postponement_scheduler: PostponementScheduler,
         stored_file_repository: StoredFileRepository,
         media_lock: MediaLock,
@@ -47,6 +50,7 @@ class TranscodeMedia:
         self._media_transcoder: MediaTranscoder = media_transcoder
         self._media_prober: MediaProber = media_prober
         self._delivery_scheduler: DeliveryScheduler = delivery_scheduler
+        self._download_scheduler: DownloadScheduler = download_scheduler
         self._postponement_scheduler: PostponementScheduler = postponement_scheduler
         self._stored_file_repository: StoredFileRepository = stored_file_repository
         self._media_lock: MediaLock = media_lock
@@ -61,6 +65,11 @@ class TranscodeMedia:
         # a full disk frees up as the other tasks finish, so the request waits
         except NotEnoughSpaceError:
             await self._postponement_scheduler.schedule_transcode_postponement(data.result)
+
+            return
+        # a request that waited past the file's lifetime downloads it again
+        except StoredFileGoneError:
+            await self._download_scheduler.schedule_download(data.result.request)
 
             return
 

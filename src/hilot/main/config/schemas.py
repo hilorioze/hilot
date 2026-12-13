@@ -74,6 +74,7 @@ class CookieImportSchema:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CleanupSchema:
     database: DatabaseConfig
+    s3: S3Config
     stored_file: StoredFileConfig
 
 

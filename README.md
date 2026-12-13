@@ -19,7 +19,7 @@ The commands work in any chat, on the message they're sent with or the one they 
 - `hilot-transcriber`: transcribes the speech of the media with Whisper on Groq
 - `hilot-login`: logs in with a QR code, or with a phone number on the test backend, and prints the session string
 - `hilot-cookies <cookies.txt>`: stores the cookies of a logged in browser for the sites that need a login, replacing the stored cookies of the sites in the file; `--store` names the browser, each keeping its own cookies; with `--whole-browser` the file holds the whole browser, so the sites missing from it lose their stored cookies too
-- `hilot-cleanup`: deletes the cached data that has expired, to run daily
+- `hilot-cleanup`: deletes the cached data and the files in the bucket that have expired, to run hourly
 - `hilot-migrate`: [Alembic](https://alembic.sqlalchemy.org/) for the database, e.g. `hilot-migrate upgrade head`
 
 The commands share PostgreSQL, [NATS](https://nats.io/) with JetStream and an S3 bucket; there is one `hilot-bot` per Telegram account. The workers serve `/healthz` and Prometheus `/metrics` on their `http` address.
@@ -39,6 +39,7 @@ The commands share PostgreSQL, [NATS](https://nats.io/) with JetStream and an S3
 - `bot.commands_only_chats`: the chats where only the commands work, like a group with a bot that takes the links itself, as the chats with bots always are
 - `bot.check_ins`: once a day, at a random moment between `start` and `end`, sends `command` to `bot` and presses `buttons` by their callback data; only on the accounts that have started the bot
 - `stored_file.reuse_period`: how long the other accounts send a stored file from the bucket instead of downloading it again
+- `stored_file.lifetime`: how long a file stays in the bucket; a bit longer than `reuse_period`, for the tasks that take it then
 - `downloader.cookie_stores`: the browsers of `hilot-cookies --store` to download with, in order; a site refusing the login of one is asked again with the cookies of the next
 - `disk.min_free_space`: a download or a transcode that would leave less free waits for `disk.postpone_delay`
 - `detector.browser_url`: the DevTools address of a Chromium-based browser started apart from `hilot-detector`, with `--remote-debugging-port`; synthid.com attests the requests in a real page, which refuses a browser automated from its start, and the synthid.com accounts are signed in from its windows; signing out keeps an account, so they go one after another in the same window
@@ -54,7 +55,7 @@ Secrets come from [secretspec](https://secretspec.dev/); the `development` profi
 | `DOWNLOADER__PROXY` | downloader | optional proxy URL for the downloads |
 | `GROQ__API_KEY` | transcriber | |
 | `NATS__TOKEN` | bot, downloader, transcoder, detector, transcriber | |
-| `S3__ACCESS_KEY_ID`, `S3__SECRET_ACCESS_KEY` | bot, downloader, transcoder, detector, transcriber | |
+| `S3__ACCESS_KEY_ID`, `S3__SECRET_ACCESS_KEY` | bot, downloader, transcoder, detector, transcriber, cleanup | |
 
 ## Development
 
