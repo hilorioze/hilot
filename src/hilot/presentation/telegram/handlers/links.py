@@ -6,7 +6,7 @@ from hilot.application.media.request_download import RequestDownload, RequestDow
 from hilot.domain.value_objects.download import DownloadTrigger
 from hilot.domain.value_objects.message import AccountId
 from hilot.infrastructure.telegram.parsing import parse_content
-from hilot.presentation.telegram.filters import AUTOMATIC, CALLER, COMMAND
+from hilot.presentation.telegram.filters import AUTOMATIC, CALLER, COMMAND, DOWNLOAD_COMMAND
 from hilot.presentation.telegram.parsing import parse_source
 from hilot.presentation.telegram.router import Router
 
@@ -15,7 +15,7 @@ router: Router = Router()
 
 # the command goes before the links, as only the first matching handler runs
 # the command downloads the links of its own message, or else of the nearest message down its replies with any
-@router.on_message(CALLER & filters.command(["dl", "download"], prefixes="."))
+@router.on_message(CALLER & DOWNLOAD_COMMAND)
 async def request_download_by_command(
     _: Client,
     message: Message,

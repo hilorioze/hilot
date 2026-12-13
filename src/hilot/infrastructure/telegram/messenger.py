@@ -16,21 +16,25 @@ from pyrogram.errors import (
 from pyrogram.file_id import FileId as DecodedFileId
 from pyrogram.file_id import FileType
 from pyrogram.raw.base.document_attribute import DocumentAttribute
+from pyrogram.raw.base.input_dialog_peer import InputDialogPeer as BaseInputDialogPeer
 from pyrogram.raw.base.input_file import InputFile
 from pyrogram.raw.base.input_media import InputMedia
 from pyrogram.raw.base.input_peer import InputPeer
 from pyrogram.raw.base.message_entity import MessageEntity
 from pyrogram.raw.base.message_media import MessageMedia
 from pyrogram.raw.functions.messages.edit_message import EditMessage
+from pyrogram.raw.functions.messages.get_peer_dialogs import GetPeerDialogs
 from pyrogram.raw.functions.messages.send_media import SendMedia
 from pyrogram.raw.functions.messages.send_message import SendMessage
 from pyrogram.raw.functions.messages.send_multi_media import SendMultiMedia
 from pyrogram.raw.functions.messages.set_typing import SetTyping
 from pyrogram.raw.functions.messages.upload_media import UploadMedia
+from pyrogram.raw.types.dialog import Dialog
 from pyrogram.raw.types.document import Document
 from pyrogram.raw.types.document_attribute_audio import DocumentAttributeAudio
 from pyrogram.raw.types.document_attribute_filename import DocumentAttributeFilename
 from pyrogram.raw.types.document_attribute_video import DocumentAttributeVideo
+from pyrogram.raw.types.input_dialog_peer import InputDialogPeer
 from pyrogram.raw.types.input_media_uploaded_document import InputMediaUploadedDocument
 from pyrogram.raw.types.input_media_uploaded_photo import InputMediaUploadedPhoto
 from pyrogram.raw.types.input_reply_to_message import InputReplyToMessage
@@ -42,6 +46,7 @@ from pyrogram.raw.types.message_entity_text_url import MessageEntityTextUrl
 from pyrogram.raw.types.message_media_document import MessageMediaDocument
 from pyrogram.raw.types.message_media_photo import MessageMediaPhoto
 from pyrogram.raw.types.message_media_web_page import MessageMediaWebPage
+from pyrogram.raw.types.messages.peer_dialogs import PeerDialogs
 from pyrogram.raw.types.photo import Photo
 from pyrogram.raw.types.send_message_upload_document_action import (
     SendMessageUploadDocumentAction,
@@ -58,7 +63,9 @@ from hilot.domain.errors.messenger import (
     MessageGoneError,
 )
 from hilot.domain.interfaces.adapters.messenger import (
+    AccountStatusReader,
     CaptionLimitReader,
+    ChatReader,
     MediaAttacher,
     MediaRefresher,
     MediaSender,
@@ -95,6 +102,7 @@ from hilot.domain.value_objects.message import (
 )
 from hilot.domain.value_objects.text import RichText, TextStyle
 
+from .account_status import is_online
 from .parsing import count_utf16, parse_attached_media, parse_content, parse_external_copy
 from .random_id import ANSWER_PART, STATUS_PART, get_random_id
 from .scheduled_messages import MessageSender
@@ -119,6 +127,8 @@ class KurigramMessenger(
     TextFileReplier,
     StatusReplier,
     MessageDeleter,
+    ChatReader,
+    AccountStatusReader,
 ):
     _PROGRESS_REACTION: ClassVar[str] = "👀"
 
@@ -463,6 +473,35 @@ class KurigramMessenger(
     @override
     async def delete_message(self, *, chat_id: ChatId, message_id: MessageId) -> None:
         await self._client.delete_messages(chat_id=chat_id, message_ids=message_id)
+
+    @override
+    async def get_unread_message_ids(self, chat_id: ChatId) -> list[MessageId]:
+        # kurigram returns `None` only for a `None` peer id
+        peer: InputPeer = cast(InputPeer, await self._client.resolve_peer(chat_id))
+        dialog_peers: list[BaseInputDialogPeer] = [InputDialogPeer(peer=peer)]
+
+        dialogs: PeerDialogs = await self._client.invoke(GetPeerDialogs(peers=dialog_peers))
+        # a private chat is always a `Dialog`
+        dialog: Dialog = cast(Dialog, dialogs.dialogs[0])
+
+        # kurigram takes `min_id` inclusively
+        return sorted(
+            [
+                MessageId(message.id)
+                async for message in self._client.get_chat_history(
+                    chat_id, min_id=dialog.read_inbox_max_id + 1
+                )
+                if not message.outgoing
+            ]
+        )
+
+    @override
+    async def read_chat(self, *, chat_id: ChatId, max_message_id: MessageId) -> None:
+        await self._client.read_chat_history(chat_id, max_id=max_message_id)
+
+    @override
+    async def is_online(self) -> bool:
+        return await is_online(self._client)
 
     # the text of a media message is its caption
     async def _edit_own_text(self, *, source: SourceMessage, text: RichText) -> None:

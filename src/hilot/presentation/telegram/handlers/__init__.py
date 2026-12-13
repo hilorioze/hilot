@@ -1,6 +1,6 @@
 from hilot.presentation.telegram.router import Router
 
-from . import links, transcriptions, watermarks
+from . import commands, links, transcriptions, watermarks
 
 router: Router = Router()
 
@@ -8,3 +8,4 @@ router: Router = Router()
 router.include_router(watermarks.router)
 router.include_router(transcriptions.router)
 router.include_router(links.router)
+router.include_router(commands.router)

@@ -6,7 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
 from hilot.domain.interfaces.adapters.messenger import (
+    AccountStatusReader,
     CaptionLimitReader,
+    ChatReader,
     CommandAnswerer,
     MediaAttacher,
     MediaRefresher,
@@ -124,6 +126,8 @@ class MessengerProvider(Provider):
             TextFileReplier,
             StatusReplier,
             MessageDeleter,
+            ChatReader,
+            AccountStatusReader,
         ],
         scope=Scope.APP,
     )

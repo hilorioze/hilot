@@ -140,6 +140,20 @@ class MessageDeleter(Protocol):
     async def delete_message(self, *, chat_id: ChatId, message_id: MessageId) -> None: ...
 
 
+# reading shows the account online
+class ChatReader(Protocol):
+    # the messages of the other side of a private chat the owner hasn't read, oldest first
+    async def get_unread_message_ids(self, chat_id: ChatId) -> list[MessageId]: ...
+
+    # reading a message reads every message before it too
+    async def read_chat(self, *, chat_id: ChatId, max_message_id: MessageId) -> None: ...
+
+
+# the account is online while one of the owner's clients is
+class AccountStatusReader(Protocol):
+    async def is_online(self) -> bool: ...
+
+
 # the answer goes under the owner's command, so that its text stays in sight, and in reply to a command of the other side of a private chat
 class CommandAnswerer(Protocol):
     async def answer_command(self, *, source: SourceMessage, answer: CommandAnswer) -> None: ...

@@ -9,7 +9,7 @@ from hilot.application.transcriptions.request import (
 from hilot.domain.value_objects.message import AccountId
 from hilot.domain.value_objects.transcription import TranscriptionTrigger
 from hilot.infrastructure.telegram.parsing import parse_content
-from hilot.presentation.telegram.filters import AUTOMATIC, CALLER
+from hilot.presentation.telegram.filters import AUTOMATIC, CALLER, TRANSCRIPTION_COMMAND
 from hilot.presentation.telegram.parsing import parse_source
 from hilot.presentation.telegram.router import Router
 
@@ -17,7 +17,7 @@ router: Router = Router()
 
 
 # the command transcribes the media it's the caption of, or else of the nearest message down its replies with any
-@router.on_message(CALLER & filters.command(["stt"], prefixes="."))
+@router.on_message(CALLER & TRANSCRIPTION_COMMAND)
 async def request_transcription(
     _: Client,
     message: Message,

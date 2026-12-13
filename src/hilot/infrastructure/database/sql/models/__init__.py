@@ -7,6 +7,7 @@ from .cookie import CookieModel
 from .delivered_part import DeliveredPartModel
 from .detection_account import DetectionAccountModel, DetectionQuotaModel
 from .peer import PeerModel
+from .received_command import ReceivedCommandModel
 from .running_account import RunningAccountModel
 from .scheduled_message import ScheduledMessageModel
 from .status_message import StatusMessageModel
@@ -26,6 +27,7 @@ __all__ = [
     "DetectionAccountModel",
     "DetectionQuotaModel",
     "PeerModel",
+    "ReceivedCommandModel",
     "RunningAccountModel",
     "ScheduledMessageModel",
     "StatusMessageModel",

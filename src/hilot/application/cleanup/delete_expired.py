@@ -8,6 +8,7 @@ from hilot.domain.interfaces.repositories.cached_watermark_check import (
     CachedWatermarkCheckRepository,
 )
 from hilot.domain.interfaces.repositories.delivered_part import DeliveredPartRepository
+from hilot.domain.interfaces.repositories.received_command import ReceivedCommandRepository
 from hilot.domain.interfaces.repositories.running_account import RunningAccountRepository
 from hilot.domain.interfaces.repositories.status_message import StatusMessageRepository
 from hilot.domain.interfaces.repositories.stored_file import StoredFileRepository
@@ -24,6 +25,7 @@ class DeleteExpiredData:
         delivered_part_repository: DeliveredPartRepository,
         status_message_repository: StatusMessageRepository,
         running_account_repository: RunningAccountRepository,
+        received_command_repository: ReceivedCommandRepository,
         file_storage_expiry: FileStorageExpiry,
         uow: UnitOfWork,
     ) -> None:
@@ -37,6 +39,7 @@ class DeleteExpiredData:
         self._delivered_part_repository: DeliveredPartRepository = delivered_part_repository
         self._status_message_repository: StatusMessageRepository = status_message_repository
         self._running_account_repository: RunningAccountRepository = running_account_repository
+        self._received_command_repository: ReceivedCommandRepository = received_command_repository
         self._file_storage_expiry: FileStorageExpiry = file_storage_expiry
         self._uow: UnitOfWork = uow
 
@@ -50,5 +53,6 @@ class DeleteExpiredData:
             await self._delivered_part_repository.delete_expired(now)
             await self._status_message_repository.delete_expired(now)
             await self._running_account_repository.delete_expired(now)
+            await self._received_command_repository.delete_expired(now)
 
         await self._file_storage_expiry.delete_expired(now)

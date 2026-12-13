@@ -13,6 +13,7 @@ from pyrogram import Client
 
 from hilot.application.accounts.running import MarkAccountRunning, RunningAccountCheck
 from hilot.application.check_ins.check_in import RunCheckIn
+from hilot.application.commands.read import CommandReader, ReadCommand, ReadReceivedCommands
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.deliver import DeliverMedia
 from hilot.application.media.links import SupportedLinkFinder
@@ -73,6 +74,7 @@ class _InteractorProvider(Provider):
     link_finder = provide(SupportedLinkFinder)
     request_status = provide(RequestStatus)
     running_account_check = provide(RunningAccountCheck)
+    command_reader = provide(CommandReader)
 
     interactors = provide_all(
         RequestDownload,
@@ -85,6 +87,8 @@ class _InteractorProvider(Provider):
         ReplyTranscription,
         RunCheckIn,
         MarkAccountRunning,
+        ReadCommand,
+        ReadReceivedCommands,
     )
 
 
