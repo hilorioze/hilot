@@ -10,7 +10,6 @@ from pyrogram import Client, types
 from pyrogram.errors import (
     ChannelPrivate,
     FileReferenceExpired,
-    MessageIdInvalid,
     MessageNotModified,
     ReactionInvalid,
 )
@@ -96,7 +95,7 @@ from hilot.domain.value_objects.message import (
 )
 from hilot.domain.value_objects.text import RichText, TextStyle
 
-from .parsing import parse_attached_media, parse_content, parse_external_copy
+from .parsing import count_utf16, parse_attached_media, parse_content, parse_external_copy
 from .random_id import ANSWER_PART, STATUS_PART, get_random_id
 from .scheduled_messages import MessageSender
 
@@ -395,18 +394,17 @@ class KurigramMessenger(
         return f"https://t.me/c/{get_raw_peer_id(chat_id)}/{message_id}"
 
     @override
-    async def edit_text(self, *, source: SourceMessage, text: RichText) -> None:
-        # the text of a media message is its caption; a redelivered answer finds its text already in place; the owner can delete the message in the meantime
-        with suppress(MessageNotModified, MessageIdInvalid):
-            # kurigram's `edit_message_text` drops the entities it is given
-            await self._client.invoke(
-                EditMessage(
-                    peer=await self._resolve_peer(source.chat_id),
-                    id=source.message_id,
-                    message=text.get_text(),
-                    entities=self._create_entities(text),
-                )
-            )
+    async def append_text(self, *, source: SourceMessage, text: RichText) -> None:
+        await self._edit_own_text(
+            source=source,
+            text=RichText.join(separator="\n\n", texts=[RichText.plain(source.text), text])
+            if source.text
+            else text,
+        )
+
+    @override
+    async def restore_text(self, source: SourceMessage) -> None:
+        await self._edit_own_text(source=source, text=RichText.plain(source.text))
 
     @override
     async def reply_text(self, *, source: SourceMessage, text: RichText) -> None:
@@ -466,6 +464,40 @@ class KurigramMessenger(
     async def delete_message(self, *, chat_id: ChatId, message_id: MessageId) -> None:
         await self._client.delete_messages(chat_id=chat_id, message_ids=message_id)
 
+    # the text of a media message is its caption
+    async def _edit_own_text(self, *, source: SourceMessage, text: RichText) -> None:
+        try:
+            message: RawMessage = cast(
+                RawMessage,
+                (
+                    await self._get_message(
+                        chat_id=source.chat_id, message_id=source.message_id, replies=0
+                    )
+                ).raw,
+            )
+        # the owner can delete the message in the meantime
+        except MessageGoneError:
+            return
+
+        # an answer or a status put under the text before goes away with its formatting
+        length: int = count_utf16(source.text)
+        entities: list[MessageEntity] = [
+            entity for entity in message.entities or [] if entity.offset + entity.length <= length
+        ]
+
+        # a redelivered answer finds its text already in place
+        with suppress(MessageNotModified):
+            # kurigram's `edit_message_text` drops the entities it is given
+            await self._client.invoke(
+                EditMessage(
+                    peer=await self._resolve_peer(source.chat_id),
+                    id=source.message_id,
+                    message=text.get_text(),
+                    # the text of the message keeps its own formatting
+                    entities=[*entities, *(self._create_entities(text) or [])] or None,
+                )
+            )
+
     @classmethod
     def _create_entities(cls, text: RichText) -> list[MessageEntity] | None:
         entities: list[MessageEntity] = []
@@ -475,7 +507,7 @@ class KurigramMessenger(
 
         # telegram measures the entities in utf-16 code units
         for part in text.parts:
-            length: int = len(part.text.encode("utf-16-le")) // 2
+            length: int = count_utf16(part.text)
 
             if part.url is not None:
                 entities.append(MessageEntityTextUrl(offset=offset, length=length, url=part.url))

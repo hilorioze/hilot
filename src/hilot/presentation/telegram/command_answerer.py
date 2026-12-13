@@ -30,9 +30,7 @@ class ChatCommandAnswerer(CommandAnswerer):
 
             return
 
-        await self._text_editor.edit_text(
-            source=source, text=RichText.plain(f"{source.text}\n\n") + text
-        )
+        await self._text_editor.append_text(source=source, text=text)
 
     # a single entry follows its kind, several go under it one per line
     @staticmethod

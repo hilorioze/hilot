@@ -29,8 +29,8 @@ class ChatStatusAnnouncer(StatusAnnouncer):
     async def announce_space_wait(self, *, source: SourceMessage, is_command: bool) -> MessageId:
         # the owner's command takes the status under its text like its answer, the other messages get it in reply
         if is_command and source.is_outgoing and source.takes_text:
-            await self._text_editor.edit_text(
-                source=source, text=RichText.plain(f"{source.text}\n\n{self._SPACE_WAIT}")
+            await self._text_editor.append_text(
+                source=source, text=RichText.plain(self._SPACE_WAIT)
             )
 
             return source.message_id
@@ -50,7 +50,7 @@ class ChatStatusAnnouncer(StatusAnnouncer):
         self, *, source: SourceMessage, status_message: StatusMessage
     ) -> None:
         if status_message.is_in_command():
-            await self._text_editor.edit_text(source=source, text=RichText.plain(source.text))
+            await self._text_editor.restore_text(source)
         else:
             await self._delete_reply(status_message)
 

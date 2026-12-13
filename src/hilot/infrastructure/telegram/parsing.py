@@ -162,14 +162,14 @@ def _find_text_links(text: str | None) -> list[Link]:
         url: str = _add_scheme(match.text)
 
         links.setdefault(
-            url, Link(url=url, text=match.text, offset=_count_utf16(text[: match.index]))
+            url, Link(url=url, text=match.text, offset=count_utf16(text[: match.index]))
         )
 
     return list(links.values())
 
 
 # telegram measures the offsets in utf-16 code units
-def _count_utf16(text: str) -> int:
+def count_utf16(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 

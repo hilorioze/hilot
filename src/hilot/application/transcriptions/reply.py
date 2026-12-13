@@ -135,7 +135,7 @@ class ReplyTranscription:
             and source.takes_text
             and self._text_measurer.measure(text.get_text()) <= limit
         ):
-            await self._text_editor.edit_text(source=source, text=text)
+            await self._text_editor.append_text(source=source, text=quote)
         elif (
             self._text_measurer.measure(quote.get_text())
             <= self._text_limit_reader.get_text_limit()
