@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/hilorioze/hilot/compare/v0.2.0...v0.2.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* wait for deliveries before stopping ([80ddfa3](https://github.com/hilorioze/hilot/commit/80ddfa3d6a774695488b7af25786d8f4cf83f201))
+
 ## [0.2.0](https://github.com/hilorioze/hilot/compare/v0.1.0...v0.2.0) (2026-12-13)
 
 
