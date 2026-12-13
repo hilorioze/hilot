@@ -22,6 +22,7 @@ from hilot.domain.errors.extraction import (
     TooBigError,
     UnsupportedLinkError,
 )
+from hilot.domain.interfaces.adapters.disk_space import SpaceReservation
 from hilot.domain.interfaces.adapters.link_matcher import LinkMatcher
 from hilot.domain.interfaces.adapters.media_extractor import Extraction, MediaExtractor
 from hilot.domain.value_objects.cookie import Cookie
@@ -127,8 +128,14 @@ class _YtDlpExtraction(Extraction):
         self._size_limit: int = size_limit
         self._extractor_name: str = extractor_name
         self._cancelled: threading.Event = threading.Event()
+        # yt-dlp takes one progress hook for the whole extraction, whose entries download one at a time
+        self._reservation: SpaceReservation | None = None
+        # yt-dlp downloads the formats of a merged video apart, fragmented ones at once from their threads
+        self._written: dict[str, int] = {}
+        self._written_lock: threading.Lock = threading.Lock()
 
         ydl.add_progress_hook(self._check_progress)
+        ydl.add_postprocessor_hook(self._check_processing)
 
     @property
     @override
@@ -142,7 +149,12 @@ class _YtDlpExtraction(Extraction):
 
     @override
     @asynccontextmanager
-    async def download(self, entry: ExtractedMedia) -> AsyncGenerator[Path]:
+    async def download(
+        self, *, entry: ExtractedMedia, reservation: SpaceReservation
+    ) -> AsyncGenerator[Path]:
+        self._reservation = reservation
+        self._written = {}
+
         try:
             with _translate_errors(self._extractor_name):
                 info: dict[str, Any] = cast(
@@ -170,9 +182,29 @@ class _YtDlpExtraction(Extraction):
         if self._cancelled.is_set():
             raise DownloadCancelled
 
+        with self._written_lock:
+            self._written[progress["filename"]] = progress.get("downloaded_bytes", 0)
+            written: int = sum(self._written.values())
+
         # the size of a format is often unknown or only estimated beforehand
-        if progress.get("downloaded_bytes", 0) > self._size_limit:
+        if written > self._size_limit:
             raise TooBigError(size=None)
+
+        # yt-dlp reports only during a download, which sets its reservation first
+        cast(SpaceReservation, self._reservation).check(written)
+
+    # a postprocessor, like the merger of the formats or a fixup, writes the whole file anew before it deletes the downloaded ones
+    def _check_processing(self, progress: dict[str, Any]) -> None:
+        # the last one only moves the files into place
+        if progress["postprocessor"] == "MoveFiles":
+            return
+
+        written: int = sum(self._written.values())
+
+        if progress["status"] == "started":
+            cast(SpaceReservation, self._reservation).resize(2 * written)
+        elif progress["status"] == "finished":
+            cast(SpaceReservation, self._reservation).resize(written)
 
     @staticmethod
     def _create_entry(info: dict[str, Any]) -> ExtractedMedia:

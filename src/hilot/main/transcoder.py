@@ -4,8 +4,8 @@ from dishka import AsyncContainer, Provider, Scope, make_async_container, provid
 
 from hilot.application.media.report_failure import ReportFailure
 from hilot.application.media.transcode import TranscodeMedia
-from hilot.infrastructure.queue.routes import TRANSCODE_ROUTE, Route
-from hilot.presentation.taskiq.media import transcode_media
+from hilot.infrastructure.queue.routes import TRANSCODE_RETRY_ROUTE, TRANSCODE_ROUTE, Route
+from hilot.presentation.taskiq.media import retry_transcode, transcode_media
 
 from .config.database import DatabaseConfig
 from .config.disk import DiskConfig
@@ -53,7 +53,7 @@ async def run() -> None:
     await run_worker(
         container=container,
         config=schema.transcoder,
-        tasks={TRANSCODE_ROUTE: transcode_media},
+        tasks={TRANSCODE_ROUTE: transcode_media, TRANSCODE_RETRY_ROUTE: retry_transcode},
         shutdown=create_shutdown_event(),
     )
 

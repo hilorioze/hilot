@@ -15,7 +15,10 @@ from hilot.application.check_ins.check_in import RunCheckIn
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.deliver import DeliverMedia
 from hilot.application.media.links import SupportedLinkFinder
+from hilot.application.media.postpone import PostponeMedia
+from hilot.application.media.report_failure import ReportFailure
 from hilot.application.media.request_download import RequestDownload
+from hilot.application.media.status import RequestStatus
 from hilot.application.transcriptions.reply import ReplyTranscription
 from hilot.application.transcriptions.request import RequestTranscription
 from hilot.application.watermarks.reply import ReplyWatermarkCheck
@@ -25,12 +28,14 @@ from hilot.domain.value_objects.message import AccountId
 from hilot.infrastructure.queue.routes import (
     Route,
     get_delivery_route,
+    get_download_postponement_route,
+    get_transcode_postponement_route,
     get_transcription_reply_route,
     get_watermark_reply_route,
 )
 from hilot.infrastructure.telegram.authorization import Authorization
 from hilot.presentation.schedule.check_ins import run_check_ins
-from hilot.presentation.taskiq.media import deliver_media
+from hilot.presentation.taskiq.media import deliver_media, postpone_download, postpone_transcode
 from hilot.presentation.taskiq.transcriptions import reply_transcription
 from hilot.presentation.taskiq.watermarks import reply_watermark_check
 
@@ -64,9 +69,12 @@ class _InteractorProvider(Provider):
 
     reply_chain = provide(ReplyChain)
     link_finder = provide(SupportedLinkFinder)
+    request_status = provide(RequestStatus)
 
     interactors = provide_all(
         RequestDownload,
+        PostponeMedia,
+        ReportFailure,
         DeliverMedia,
         RequestWatermarkCheck,
         ReplyWatermarkCheck,
@@ -136,6 +144,8 @@ async def run() -> None:
             container=container,
             config=schema.bot,
             tasks={
+                get_download_postponement_route(account_id): postpone_download,
+                get_transcode_postponement_route(account_id): postpone_transcode,
                 get_delivery_route(account_id): deliver_media,
                 get_watermark_reply_route(account_id): reply_watermark_check,
                 get_transcription_reply_route(account_id): reply_transcription,

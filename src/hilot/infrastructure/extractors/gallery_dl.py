@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, ClassVar, override
+from typing import Any, ClassVar, cast, override
 
 from gallery_dl import config, extractor, formatter
 from gallery_dl.exception import AuthorizationError, ExtractionError, HttpError, StopDownload
@@ -22,6 +22,7 @@ from hilot.domain.errors.extraction import (
     TooBigError,
     UnsupportedLinkError,
 )
+from hilot.domain.interfaces.adapters.disk_space import SpaceReservation
 from hilot.domain.interfaces.adapters.link_matcher import LinkMatcher
 from hilot.domain.interfaces.adapters.media_extractor import Extraction, MediaExtractor
 from hilot.domain.value_objects.cookie import Cookie
@@ -96,8 +97,11 @@ class _GalleryDlExtraction(Extraction):
 
     @override
     @asynccontextmanager
-    async def download(self, entry: ExtractedMedia) -> AsyncGenerator[Path]:
+    async def download(
+        self, *, entry: ExtractedMedia, reservation: SpaceReservation
+    ) -> AsyncGenerator[Path]:
         file: _GalleryDlFile = self._files[entry]
+        self._progress.reservation = reservation
 
         try:
             path: Path = await asyncio.to_thread(
@@ -255,6 +259,8 @@ class _DownloadProgress(NullOutput):
     def __init__(self, *, size_limit: int) -> None:
         self._size_limit: int = size_limit
         self.cancelled: threading.Event = threading.Event()
+        # the downloaders keep the output of the first download, and the entries download one at a time
+        self.reservation: SpaceReservation | None = None
 
     @override
     def progress(
@@ -269,6 +275,9 @@ class _DownloadProgress(NullOutput):
 
         if bytes_downloaded > self._size_limit:
             raise TooBigError(size=None)
+
+        # gallery-dl reports only during a download, which sets its reservation first
+        cast(SpaceReservation, self.reservation).check(bytes_downloaded)
 
 
 def _find_extractor(url: str) -> Extractor | None:

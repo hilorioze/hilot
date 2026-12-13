@@ -3,6 +3,7 @@ from pathlib import Path
 
 from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.stored_file import StoredFile
+from hilot.domain.errors.disk_space import NotEnoughSpaceError
 from hilot.domain.errors.extraction import DownloadFailedError, TooBigError
 from hilot.domain.interfaces.adapters.delivery_scheduler import DeliveryScheduler
 from hilot.domain.interfaces.adapters.disk_space import DiskSpace
@@ -10,6 +11,7 @@ from hilot.domain.interfaces.adapters.file_storage import FileStorage
 from hilot.domain.interfaces.adapters.media_lock import MediaLock
 from hilot.domain.interfaces.adapters.media_prober import MediaProber
 from hilot.domain.interfaces.adapters.media_transcoder import MediaTranscoder
+from hilot.domain.interfaces.adapters.postponement_scheduler import PostponementScheduler
 from hilot.domain.interfaces.adapters.workspace import Workspace
 from hilot.domain.interfaces.repositories.stored_file import StoredFileRepository
 from hilot.domain.interfaces.unit_of_work import UnitOfWork
@@ -34,6 +36,7 @@ class TranscodeMedia:
         media_transcoder: MediaTranscoder,
         media_prober: MediaProber,
         delivery_scheduler: DeliveryScheduler,
+        postponement_scheduler: PostponementScheduler,
         stored_file_repository: StoredFileRepository,
         media_lock: MediaLock,
         uow: UnitOfWork,
@@ -44,15 +47,22 @@ class TranscodeMedia:
         self._media_transcoder: MediaTranscoder = media_transcoder
         self._media_prober: MediaProber = media_prober
         self._delivery_scheduler: DeliveryScheduler = delivery_scheduler
+        self._postponement_scheduler: PostponementScheduler = postponement_scheduler
         self._stored_file_repository: StoredFileRepository = stored_file_repository
         self._media_lock: MediaLock = media_lock
         self._uow: UnitOfWork = uow
 
     async def __call__(self, data: TranscodeMediaDTO) -> None:
-        items: list[StoredMedia | CachedFile | Failure] = [
-            await self._transcode_media(media=media, size_limit=data.result.request.size_limit)
-            for media in data.result.media
-        ]
+        try:
+            items: list[StoredMedia | CachedFile | Failure] = [
+                await self._transcode_media(media=media, size_limit=data.result.request.size_limit)
+                for media in data.result.media
+            ]
+        # a full disk frees up as the other tasks finish, so the request waits
+        except NotEnoughSpaceError:
+            await self._postponement_scheduler.schedule_transcode_postponement(data.result)
+
+            return
 
         result: DownloadResult = DownloadResult.from_items(
             request=data.result.request, items=[*items, *data.result.failures]
@@ -89,15 +99,22 @@ class TranscodeMedia:
 
     async def _transcode_stored_media(self, *, media: StoredMedia, size_limit: int) -> StoredMedia:
         async with (
-            self._disk_space.reserve(media.info.size + size_limit),
+            self._disk_space.reserve(media.info.size) as source_reservation,
+            self._disk_space.reserve(None) as reservation,
             self._workspace.create() as source_directory,
             self._workspace.create() as output_directory,
         ):
             source: Path = source_directory / media.file_name
             await self._file_storage.download(key=media.storage_key, path=source)
+            # the source on the disk counts in its free space from now on
+            source_reservation.check(media.info.size)
 
             path: Path = await self._media_transcoder.transcode(
-                path=source, kind=media.kind, directory=output_directory, size_limit=size_limit
+                path=source,
+                kind=media.kind,
+                directory=output_directory,
+                size_limit=size_limit,
+                reservation=reservation,
             )
             info: MediaInfo = await self._media_prober.probe(path)
 

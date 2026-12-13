@@ -68,6 +68,8 @@ from hilot.domain.value_objects.message import (
 from hilot.domain.value_objects.rich import RichMedia, RichMessage
 from hilot.domain.value_objects.text import RichText
 
+from .status import RequestStatus
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeliverMediaDTO:
@@ -123,6 +125,7 @@ class DeliverMedia:
         delivered_part_repository: DeliveredPartRepository,
         cached_file_repository: CachedFileRepository,
         bot_file_repository: BotFileRepository,
+        request_status: RequestStatus,
         uow: UnitOfWork,
     ) -> None:
         self._progress_indicator: ProgressIndicator = progress_indicator
@@ -148,6 +151,7 @@ class DeliverMedia:
         self._delivered_part_repository: DeliveredPartRepository = delivered_part_repository
         self._cached_file_repository: CachedFileRepository = cached_file_repository
         self._bot_file_repository: BotFileRepository = bot_file_repository
+        self._request_status: RequestStatus = request_status
         self._uow: UnitOfWork = uow
 
     async def __call__(self, data: DeliverMediaDTO) -> None:
@@ -161,12 +165,14 @@ class DeliverMedia:
             await self._download_scheduler.schedule_download(data.result.request)
 
             return
-        # the owner can delete a part the account was to send
+        # the owner can delete a part the account was to send, which leaves the reaction on the source
         except CalledOffError:
             is_kept = False
 
-        if not is_kept:
-            return
+        if is_kept:
+            await self._request_status.clear(source)
+        else:
+            await self._request_status.withdraw(source)
 
         # an offline account sends on schedule, so the reaction stays until the media are in the chat
         if request.shows_progress():

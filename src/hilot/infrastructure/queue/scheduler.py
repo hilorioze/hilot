@@ -6,6 +6,10 @@ from taskiq.kicker import AsyncKicker
 
 from hilot.domain.interfaces.adapters.delivery_scheduler import DeliveryScheduler
 from hilot.domain.interfaces.adapters.download_scheduler import DownloadScheduler
+from hilot.domain.interfaces.adapters.postponement_scheduler import (
+    PostponementScheduler,
+    RetryScheduler,
+)
 from hilot.domain.interfaces.adapters.transcode_scheduler import TranscodeScheduler
 from hilot.domain.interfaces.adapters.transcription_scheduler import (
     TranscriptionReplyScheduler,
@@ -20,12 +24,16 @@ from hilot.domain.value_objects.transcription import TranscriptionReply, Transcr
 from hilot.domain.value_objects.watermark import WatermarkCheckRequest, WatermarkReply
 
 from .routes import (
+    DOWNLOAD_RETRY_ROUTE,
     DOWNLOAD_ROUTE,
+    TRANSCODE_RETRY_ROUTE,
     TRANSCODE_ROUTE,
     TRANSCRIPTION_ROUTE,
     WATERMARK_ROUTE,
     Route,
     get_delivery_route,
+    get_download_postponement_route,
+    get_transcode_postponement_route,
     get_transcription_reply_route,
     get_watermark_reply_route,
 )
@@ -34,6 +42,8 @@ from .routes import (
 class TaskiqScheduler(
     DownloadScheduler,
     TranscodeScheduler,
+    PostponementScheduler,
+    RetryScheduler,
     DeliveryScheduler,
     WatermarkCheckScheduler,
     WatermarkReplyScheduler,
@@ -62,6 +72,28 @@ class TaskiqScheduler(
     @override
     async def schedule_transcode(self, result: DownloadResult) -> None:
         await self._kick(route=TRANSCODE_ROUTE, payload=self._retort.dump(result))
+
+    @override
+    async def schedule_download_postponement(self, request: DownloadRequest) -> None:
+        await self._kick(
+            route=get_download_postponement_route(request.source.account_id),
+            payload=self._retort.dump(request),
+        )
+
+    @override
+    async def schedule_transcode_postponement(self, result: DownloadResult) -> None:
+        await self._kick(
+            route=get_transcode_postponement_route(result.request.source.account_id),
+            payload=self._retort.dump(result),
+        )
+
+    @override
+    async def schedule_download_retry(self, request: DownloadRequest) -> None:
+        await self._kick(route=DOWNLOAD_RETRY_ROUTE, payload=self._retort.dump(request))
+
+    @override
+    async def schedule_transcode_retry(self, result: DownloadResult) -> None:
+        await self._kick(route=TRANSCODE_RETRY_ROUTE, payload=self._retort.dump(result))
 
     @override
     async def schedule_delivery(self, result: DownloadResult) -> None:

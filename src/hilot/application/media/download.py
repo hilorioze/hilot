@@ -3,6 +3,7 @@ from pathlib import Path
 
 from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.stored_file import StoredFile
+from hilot.domain.errors.disk_space import NotEnoughSpaceError
 from hilot.domain.errors.extraction import (
     DownloadFailedError,
     LoginRequiredError,
@@ -16,6 +17,7 @@ from hilot.domain.interfaces.adapters.file_storage import FileStorage
 from hilot.domain.interfaces.adapters.media_extractor import Extraction, MediaExtractor
 from hilot.domain.interfaces.adapters.media_lock import MediaLock
 from hilot.domain.interfaces.adapters.media_prober import MediaProber
+from hilot.domain.interfaces.adapters.postponement_scheduler import PostponementScheduler
 from hilot.domain.interfaces.adapters.transcode_scheduler import TranscodeScheduler
 from hilot.domain.interfaces.adapters.watermark_scheduler import WatermarkCheckScheduler
 from hilot.domain.interfaces.adapters.workspace import Workspace
@@ -54,6 +56,7 @@ class DownloadMedia:
         transcode_scheduler: TranscodeScheduler,
         delivery_scheduler: DeliveryScheduler,
         check_scheduler: WatermarkCheckScheduler,
+        postponement_scheduler: PostponementScheduler,
         cookie_repository: CookieRepository,
         cached_file_repository: CachedFileRepository,
         stored_file_repository: StoredFileRepository,
@@ -69,6 +72,7 @@ class DownloadMedia:
         self._transcode_scheduler: TranscodeScheduler = transcode_scheduler
         self._delivery_scheduler: DeliveryScheduler = delivery_scheduler
         self._check_scheduler: WatermarkCheckScheduler = check_scheduler
+        self._postponement_scheduler: PostponementScheduler = postponement_scheduler
         self._cookie_repository: CookieRepository = cookie_repository
         self._cached_file_repository: CachedFileRepository = cached_file_repository
         self._stored_file_repository: StoredFileRepository = stored_file_repository
@@ -77,13 +81,15 @@ class DownloadMedia:
         self._cookie_stores: list[CookieStore] = cookie_stores
 
     async def __call__(self, data: DownloadMediaDTO) -> None:
-        items: list[StoredMedia | CachedFile | Failure] = []
+        try:
+            items: list[StoredMedia | CachedFile | Failure] = await self._download_links(
+                data.request
+            )
+        # a full disk frees up as the other tasks finish, so the request waits
+        except NotEnoughSpaceError:
+            await self._postponement_scheduler.schedule_download_postponement(data.request)
 
-        async with self._workspace.create() as directory:
-            for link in data.request.links:
-                items.extend(
-                    await self._download_link(request=data.request, link=link, directory=directory)
-                )
+            return
 
         result: DownloadResult = DownloadResult.from_items(request=data.request, items=items)
 
@@ -93,6 +99,19 @@ class DownloadMedia:
             await self._transcode_scheduler.schedule_transcode(result)
         else:
             await self._delivery_scheduler.schedule_delivery(result)
+
+    async def _download_links(
+        self, request: DownloadRequest
+    ) -> list[StoredMedia | CachedFile | Failure]:
+        items: list[StoredMedia | CachedFile | Failure] = []
+
+        async with self._workspace.create() as directory:
+            for link in request.links:
+                items.extend(
+                    await self._download_link(request=request, link=link, directory=directory)
+                )
+
+        return items
 
     async def _download_link(
         self, *, request: DownloadRequest, link: Link, directory: Path
@@ -200,8 +219,8 @@ class DownloadMedia:
             raise TooBigError(size=entry.size)
 
         async with (
-            self._disk_space.reserve(entry.size or request.size_limit),
-            extraction.download(entry) as path,
+            self._disk_space.reserve(entry.size) as reservation,
+            extraction.download(entry=entry, reservation=reservation) as path,
         ):
             info: MediaInfo = await self._media_prober.probe(path)
 

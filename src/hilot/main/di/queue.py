@@ -6,6 +6,10 @@ from taskiq import AsyncBroker
 
 from hilot.domain.interfaces.adapters.delivery_scheduler import DeliveryScheduler
 from hilot.domain.interfaces.adapters.download_scheduler import DownloadScheduler
+from hilot.domain.interfaces.adapters.postponement_scheduler import (
+    PostponementScheduler,
+    RetryScheduler,
+)
 from hilot.domain.interfaces.adapters.transcode_scheduler import TranscodeScheduler
 from hilot.domain.interfaces.adapters.transcription_scheduler import (
     TranscriptionReplyScheduler,
@@ -48,6 +52,8 @@ class QueueProvider(Provider):
         provides=AnyOf[
             DownloadScheduler,
             TranscodeScheduler,
+            PostponementScheduler,
+            RetryScheduler,
             DeliveryScheduler,
             WatermarkCheckScheduler,
             WatermarkReplyScheduler,

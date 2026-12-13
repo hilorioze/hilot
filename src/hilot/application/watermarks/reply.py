@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from hilot.application.media.status import RequestStatus
 from hilot.domain.interfaces.adapters.messenger import (
     CommandAnswerer,
     MessageReader,
@@ -26,17 +27,21 @@ class ReplyWatermarkCheck:
         progress_indicator: ProgressIndicator,
         watermark_formatter: WatermarkFormatter,
         media_matcher: DetectableMediaMatcher,
+        request_status: RequestStatus,
     ) -> None:
         self._command_answerer: CommandAnswerer = command_answerer
         self._message_reader: MessageReader = message_reader
         self._progress_indicator: ProgressIndicator = progress_indicator
         self._watermark_formatter: WatermarkFormatter = watermark_formatter
         self._media_matcher: DetectableMediaMatcher = media_matcher
+        self._request_status: RequestStatus = request_status
 
     async def __call__(self, data: ReplyWatermarkCheckDTO) -> None:
         if await self._message_reader.is_called_off(
             source=data.reply.source, shows_progress=data.reply.shows_progress
         ):
+            await self._request_status.withdraw(data.reply.source)
+
             return
 
         await self._command_answerer.answer_command(
@@ -55,6 +60,9 @@ class ReplyWatermarkCheck:
                 ]
             ),
         )
+
+        # the media of a link can wait for disk space before the check
+        await self._request_status.clear(data.reply.source)
 
         # an edit keeps the reactions, so the reaction is taken off after it
         if data.reply.shows_progress:

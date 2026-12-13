@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Protocol
 
 from hilot.domain.entities.cached_file import CachedFile
+from hilot.domain.entities.status_message import StatusMessage
 from hilot.domain.value_objects.media import AttachedMedia, FileId, OutgoingMedia, StoredMedia
 from hilot.domain.value_objects.message import (
     AccountId,
@@ -128,6 +129,28 @@ class TextFileReplier(Protocol):
     async def reply_text_file(self, *, source: SourceMessage, name: str, text: str) -> None: ...
 
 
+class StatusReplier(Protocol):
+    async def reply_status(self, *, source: SourceMessage, text: RichText) -> MessageId: ...
+
+
+class MessageDeleter(Protocol):
+    async def delete_message(self, *, chat_id: ChatId, message_id: MessageId) -> None: ...
+
+
 # the answer goes under the owner's command, so that its text stays in sight, and in reply to a command of the other side of a private chat
 class CommandAnswerer(Protocol):
     async def answer_command(self, *, source: SourceMessage, answer: CommandAnswer) -> None: ...
+
+
+# the status of a command goes where its answer will, which takes its place then
+class StatusAnnouncer(Protocol):
+    async def announce_space_wait(
+        self, *, source: SourceMessage, is_command: bool
+    ) -> MessageId: ...
+
+    async def clear_status(self, status_message: StatusMessage) -> None: ...
+
+    # a request called off leaves its message as it was
+    async def withdraw_status(
+        self, *, source: SourceMessage, status_message: StatusMessage
+    ) -> None: ...

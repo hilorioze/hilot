@@ -1,12 +1,13 @@
-import subprocess
+import asyncio
 from pathlib import Path
-from typing import ClassVar, override
+from typing import ClassVar, cast, override
 
 from hilot.domain.errors.extraction import MediaUnavailableError
+from hilot.domain.interfaces.adapters.disk_space import SpaceReservation
 from hilot.domain.interfaces.adapters.media_transcoder import MediaTranscoder
 from hilot.domain.value_objects.media import MediaKind
 
-from .process import run_process
+from .process import open_process
 
 
 class FfmpegMediaTranscoder(MediaTranscoder):
@@ -45,26 +46,43 @@ class FfmpegMediaTranscoder(MediaTranscoder):
 
     @override
     async def transcode(
-        self, *, path: Path, kind: MediaKind, directory: Path, size_limit: int
+        self,
+        *,
+        path: Path,
+        kind: MediaKind,
+        directory: Path,
+        size_limit: int,
+        reservation: SpaceReservation,
     ) -> Path:
         output: Path = directory / f"{path.stem}{self._SUFFIXES[kind]}"
 
-        try:
-            await run_process(
-                "ffmpeg",
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-i",
-                path,
-                *self._OUTPUT_ARGS[kind],
-                # `-fs` stops writing a bit past the limit, so a too big output still shows as such
-                "-fs",
-                str(size_limit),
-                output,
-            )
-        except subprocess.CalledProcessError as error:
-            raise MediaUnavailableError from error
+        async with open_process(
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            path,
+            *self._OUTPUT_ARGS[kind],
+            # `-fs` stops writing a bit past the limit, so a too big output still shows as such
+            "-fs",
+            str(size_limit),
+            # ffmpeg reports its progress as `key=value` lines, the bytes of the output so far among them
+            "-progress",
+            "pipe:1",
+            output,
+        ) as process:
+            async for line in cast(asyncio.StreamReader, process.stdout):
+                key, _, value = line.decode().rstrip().partition("=")
+
+                # the size is `N/A` until ffmpeg starts writing the output
+                if key == "total_size" and value.isdigit():
+                    reservation.check(int(value))
+
+            await process.wait()
+
+        if process.returncode:
+            raise MediaUnavailableError
 
         return output

@@ -65,10 +65,12 @@ from hilot.domain.interfaces.adapters.messenger import (
     MediaSender,
     MediaUploader,
     MessageContentReader,
+    MessageDeleter,
     MessageLinkReader,
     MessageMediaReader,
     MessageReader,
     ProgressIndicator,
+    StatusReplier,
     TextEditor,
     TextFileReplier,
     TextLimitReader,
@@ -95,7 +97,7 @@ from hilot.domain.value_objects.message import (
 from hilot.domain.value_objects.text import RichText, TextStyle
 
 from .parsing import parse_attached_media, parse_content, parse_external_copy
-from .random_id import ANSWER_PART, get_random_id
+from .random_id import ANSWER_PART, STATUS_PART, get_random_id
 from .scheduled_messages import MessageSender
 
 
@@ -116,6 +118,8 @@ class KurigramMessenger(
     TextEditor,
     TextReplier,
     TextFileReplier,
+    StatusReplier,
+    MessageDeleter,
 ):
     _PROGRESS_REACTION: ClassVar[str] = "👀"
 
@@ -440,6 +444,27 @@ class KurigramMessenger(
                     silent=True,
                 )
             )
+
+    @override
+    async def reply_status(self, *, source: SourceMessage, text: RichText) -> MessageId:
+        random_id: int = get_random_id(source=source, part=STATUS_PART, index=0)
+
+        message_ids: dict[int, MessageId] = await self._sender.send(
+            SendMessage(
+                peer=await self._resolve_peer(source.chat_id),
+                message=text.get_text(),
+                random_id=random_id,
+                reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
+                entities=self._create_entities(text),
+                silent=True,
+            )
+        )
+
+        return message_ids[random_id]
+
+    @override
+    async def delete_message(self, *, chat_id: ChatId, message_id: MessageId) -> None:
+        await self._client.delete_messages(chat_id=chat_id, message_ids=message_id)
 
     @classmethod
     def _create_entities(cls, text: RichText) -> list[MessageEntity] | None:

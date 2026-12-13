@@ -8,6 +8,7 @@ from .delivered_part import DeliveredPartModel
 from .detection_account import DetectionAccountModel, DetectionQuotaModel
 from .peer import PeerModel
 from .scheduled_message import ScheduledMessageModel
+from .status_message import StatusMessageModel
 from .stored_file import StoredFileModel
 from .telegram_file_hash import TelegramFileHashModel
 from .update_state import UpdateStateModel
@@ -25,6 +26,7 @@ __all__ = [
     "DetectionQuotaModel",
     "PeerModel",
     "ScheduledMessageModel",
+    "StatusMessageModel",
     "StoredFileModel",
     "TelegramFileHashModel",
     "UpdateStateModel",

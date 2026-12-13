@@ -24,6 +24,10 @@ TRANSCRIPTION_ROUTE: Route = Route(
     task_name="transcribe_speech", subject="hilot.transcription", durable="transcription"
 )
 
+# a task without disk space is retried by the workers of its own queue
+DOWNLOAD_RETRY_ROUTE: Route = replace(DOWNLOAD_ROUTE, task_name="retry_download")
+TRANSCODE_RETRY_ROUTE: Route = replace(TRANSCODE_ROUTE, task_name="retry_transcode")
+
 
 def get_delivery_route(account_id: AccountId) -> Route:
     return Route(
@@ -42,3 +46,13 @@ def get_watermark_reply_route(account_id: AccountId) -> Route:
 def get_transcription_reply_route(account_id: AccountId) -> Route:
     # only the account can edit its message, so the reply goes through its delivery
     return replace(get_delivery_route(account_id), task_name="reply_transcription")
+
+
+def get_download_postponement_route(account_id: AccountId) -> Route:
+    # only the account can show that its request waits or find it called off, so the postponement goes through its delivery
+    return replace(get_delivery_route(account_id), task_name="postpone_download")
+
+
+def get_transcode_postponement_route(account_id: AccountId) -> Route:
+    # only the account can show that its request waits or find it called off, so the postponement goes through its delivery
+    return replace(get_delivery_route(account_id), task_name="postpone_transcode")

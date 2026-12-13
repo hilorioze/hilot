@@ -9,6 +9,7 @@ from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.cached_transcript import CachedTranscript
 from hilot.domain.entities.cached_watermark_check import CachedWatermarkCheck
 from hilot.domain.entities.delivered_part import DeliveredPart
+from hilot.domain.entities.status_message import StatusMessage
 from hilot.domain.entities.stored_file import StoredFile
 from hilot.domain.entities.telegram_file_hash import TelegramFileHash
 from hilot.domain.value_objects.cookie import Cookie, CookieStore
@@ -32,6 +33,7 @@ from .models import (
     CachedWatermarkCheckModel,
     CookieModel,
     DeliveredPartModel,
+    StatusMessageModel,
     StoredFileModel,
     TelegramFileHashModel,
 )
@@ -95,6 +97,9 @@ convert_cached_file_model_to_entity: Callable[[CachedFileModel], CachedFile] = (
 convert_delivered_part_model_to_entity: Callable[[DeliveredPartModel], DeliveredPart] = (
     _CONVERTERS.get_converter(DeliveredPartModel, DeliveredPart)
 )
+convert_status_message_model_to_entity: Callable[[StatusMessageModel], StatusMessage] = (
+    _CONVERTERS.get_converter(StatusMessageModel, StatusMessage)
+)
 convert_stored_file_model_to_entity: Callable[[StoredFileModel], StoredFile] = (
     _CONVERTERS.get_converter(StoredFileModel, StoredFile)
 )
@@ -138,6 +143,10 @@ def convert_cached_file_entity_to_row(cached_file: CachedFile) -> dict[str, Any]
 
 def convert_delivered_part_entity_to_row(delivered_part: DeliveredPart) -> dict[str, Any]:
     return _ROW_RETORT.dump(delivered_part) | {"expires_at": delivered_part.get_expiry()}
+
+
+def convert_status_message_entity_to_row(status_message: StatusMessage) -> dict[str, Any]:
+    return _ROW_RETORT.dump(status_message) | {"expires_at": status_message.get_expiry()}
 
 
 def convert_stored_file_entity_to_row(stored_file: StoredFile) -> dict[str, Any]:

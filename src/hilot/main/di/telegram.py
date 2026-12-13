@@ -13,10 +13,13 @@ from hilot.domain.interfaces.adapters.messenger import (
     MediaSender,
     MediaUploader,
     MessageContentReader,
+    MessageDeleter,
     MessageLinkReader,
     MessageMediaReader,
     MessageReader,
     ProgressIndicator,
+    StatusAnnouncer,
+    StatusReplier,
     TextEditor,
     TextFileReplier,
     TextLimitReader,
@@ -39,6 +42,7 @@ from hilot.infrastructure.telegram.text_measurer import TelegramTextMeasurer
 from hilot.main.config.telegram import TelegramConfig
 from hilot.main.config.worker import BotConfig
 from hilot.presentation.telegram.command_answerer import ChatCommandAnswerer
+from hilot.presentation.telegram.status_announcer import ChatStatusAnnouncer
 
 
 class SessionProvider(Provider):
@@ -118,8 +122,12 @@ class MessengerProvider(Provider):
             TextEditor,
             TextReplier,
             TextFileReplier,
+            StatusReplier,
+            MessageDeleter,
         ],
         scope=Scope.APP,
     )
 
     command_answerer = provide(ChatCommandAnswerer, provides=CommandAnswerer, scope=Scope.APP)
+
+    status_announcer = provide(ChatStatusAnnouncer, provides=StatusAnnouncer, scope=Scope.APP)

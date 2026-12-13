@@ -4,8 +4,8 @@ from dishka import AsyncContainer, Provider, Scope, make_async_container, provid
 
 from hilot.application.media.download import DownloadMedia
 from hilot.application.media.report_failure import ReportFailure
-from hilot.infrastructure.queue.routes import DOWNLOAD_ROUTE, Route
-from hilot.presentation.taskiq.media import download_media
+from hilot.infrastructure.queue.routes import DOWNLOAD_RETRY_ROUTE, DOWNLOAD_ROUTE, Route
+from hilot.presentation.taskiq.media import download_media, retry_download
 
 from .config.database import DatabaseConfig
 from .config.disk import DiskConfig
@@ -64,7 +64,7 @@ async def run() -> None:
     await run_worker(
         container=container,
         config=schema.downloader,
-        tasks={DOWNLOAD_ROUTE: download_media},
+        tasks={DOWNLOAD_ROUTE: download_media, DOWNLOAD_RETRY_ROUTE: retry_download},
         shutdown=create_shutdown_event(),
     )
 
