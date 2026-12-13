@@ -35,6 +35,7 @@ from hilot.infrastructure.queue.routes import (
     get_transcription_reply_route,
     get_watermark_reply_route,
 )
+from hilot.infrastructure.telegram.account_status import AccountPresence
 from hilot.infrastructure.telegram.authorization import Authorization
 from hilot.presentation.schedule.check_ins import run_check_ins
 from hilot.presentation.schedule.running import mark_running
@@ -131,6 +132,9 @@ async def run() -> None:
     )
 
     client: Client = await container.get(Client)
+    # the presence needs the built client, so it joins the handlers here, still before the client starts
+    presence: AccountPresence = await container.get(AccountPresence)
+    presence.register()
 
     async with client, asyncio.TaskGroup() as group:
         # the bots of the other accounts leave this account's messages to it while it catches up on them after a restart

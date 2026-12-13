@@ -25,9 +25,9 @@ class AccountPresence(OwnerActivityReader):
         self._shown_at: float = client.server_time
         self._owner_seen_at: float = 0
 
-    def register(self, client: Client) -> None:
+    def register(self) -> None:
         # the process before a restart could have shown the account a moment ago
-        client.add_handler(StartHandler(self._mark_started))
+        self._client.add_handler(StartHandler(self._mark_started))
 
     # an action in sight shows nothing new while the owner is online or was a minute ago
     @override
