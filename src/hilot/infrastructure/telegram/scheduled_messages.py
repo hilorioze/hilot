@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import ClassVar, cast
 
 from pyrogram import Client, StopPropagation
-from pyrogram.handlers import RawUpdateHandler
+from pyrogram.handlers import RawUpdateHandler, StopHandler
 from pyrogram.raw.base.chat import Chat
 from pyrogram.raw.base.message_media import MessageMedia
 from pyrogram.raw.base.update import Update
@@ -60,6 +60,8 @@ class ScheduledMessageTracker:
     def register(self, client: Client) -> None:
         # stop the account's deliveries before the router's handlers in the default group 0
         client.add_handler(RawUpdateHandler(self._handle_update), group=-1)
+        # kurigram drops the updates that arrive while it stops, so a handler waiting for a delivery would never let it stop; wait for them first
+        client.add_handler(StopHandler(self._wait_for_deliveries))
 
     async def wait_for_delivery(self, updates: Updates) -> dict[int, MessageId]:
         messages: list[RawMessage] = [
@@ -87,6 +89,13 @@ class ScheduledMessageTracker:
             deliveries[random_id] = delivery
 
         return {random_id: await delivery for random_id, delivery in deliveries.items()}
+
+    async def _wait_for_deliveries(self, client: Client) -> None:
+        del client
+
+        # a delivery can start while the others are awaited
+        while self._deliveries:
+            await asyncio.wait(list(self._deliveries.values()))
 
     async def _remember(self, messages: list[RawMessage]) -> None:
         now: datetime = datetime.now(UTC)
