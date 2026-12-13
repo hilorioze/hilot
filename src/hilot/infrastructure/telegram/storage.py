@@ -68,6 +68,7 @@ class SQLStorage(Storage):
     @override
     async def update_peers(self, peers: Iterable[tuple[int, int, str, str | None]]) -> None:
         async with self._session_maker() as session, session.begin():
+            await self._lock_peers(session)
             await upsert(
                 session=session,
                 model=PeerModel,
@@ -86,6 +87,7 @@ class SQLStorage(Storage):
     @override
     async def update_usernames(self, usernames: Iterable[tuple[int, list[str | None]]]) -> None:
         async with self._session_maker() as session, session.begin():
+            await self._lock_peers(session)
             await session.execute(
                 delete(UsernameModel).where(
                     UsernameModel.account_id == self._account_id,
@@ -102,7 +104,7 @@ class SQLStorage(Storage):
                         for username in names
                     ]
                 )
-                # kurigram handles updates concurrently, so another update may insert the same username first
+                # a batch can list the same peer twice
                 .on_conflict_do_nothing()
             )
 
@@ -237,6 +239,14 @@ class SQLStorage(Storage):
     @override
     async def is_bot(self, value: bool | type[object] | None = MISSING) -> bool | None:
         return self._access_mtproto_session(name="is_bot", value=value)
+
+    # kurigram stores the peers of concurrent updates at once, and two transactions locking the same rows in different orders deadlock
+    async def _lock_peers(self, session: AsyncSession) -> None:
+        await session.execute(
+            select(
+                func.pg_advisory_xact_lock(func.hashtextextended(f"peers:{self._account_id}", 0))
+            )
+        )
 
     async def _get_peer(self, *, statement: Select[PeerModel], key: int | str) -> InputPeer:
         async with self._session_maker() as session:
