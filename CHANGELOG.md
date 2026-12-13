@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/hilorioze/hilot/compare/v0.3.0...v0.3.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* break dependency cycle of account presence ([289b917](https://github.com/hilorioze/hilot/commit/289b917cc42081b336ee9944acdda1fc4000154c))
+
 ## [0.3.0](https://github.com/hilorioze/hilot/compare/v0.2.1...v0.3.0) (2026-12-13)
 
 
