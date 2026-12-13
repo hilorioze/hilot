@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
 from hilot.domain.interfaces.adapters.messenger import (
-    AccountStatusReader,
     CaptionLimitReader,
     ChatReader,
     CommandAnswerer,
@@ -19,6 +18,7 @@ from hilot.domain.interfaces.adapters.messenger import (
     MessageLinkReader,
     MessageMediaReader,
     MessageReader,
+    OwnerActivityReader,
     ProgressIndicator,
     StatusAnnouncer,
     StatusReplier,
@@ -31,6 +31,7 @@ from hilot.domain.interfaces.adapters.messenger import (
 )
 from hilot.domain.interfaces.adapters.text_measurer import TextMeasurer
 from hilot.domain.value_objects.message import AccountId
+from hilot.infrastructure.telegram.account_status import AccountPresence
 from hilot.infrastructure.telegram.authorization import Authorization
 from hilot.infrastructure.telegram.chat_bot import KurigramChatBot
 from hilot.infrastructure.telegram.client import create_client
@@ -101,6 +102,10 @@ class MessengerProvider(Provider):
             max_message_age=config.max_message_age,
         )
 
+    presence = provide(
+        AccountPresence, provides=AnyOf[AccountPresence, OwnerActivityReader], scope=Scope.APP
+    )
+
     message_sender = provide(MessageSender, scope=Scope.APP)
 
     chat_bot = provide(KurigramChatBot, provides=ChatBot, scope=Scope.APP)
@@ -127,7 +132,6 @@ class MessengerProvider(Provider):
             StatusReplier,
             MessageDeleter,
             ChatReader,
-            AccountStatusReader,
         ],
         scope=Scope.APP,
     )

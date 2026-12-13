@@ -63,7 +63,6 @@ from hilot.domain.errors.messenger import (
     MessageGoneError,
 )
 from hilot.domain.interfaces.adapters.messenger import (
-    AccountStatusReader,
     CaptionLimitReader,
     ChatReader,
     MediaAttacher,
@@ -102,7 +101,7 @@ from hilot.domain.value_objects.message import (
 )
 from hilot.domain.value_objects.text import RichText, TextStyle
 
-from .account_status import is_online
+from .account_status import AccountPresence
 from .parsing import count_utf16, parse_attached_media, parse_content, parse_external_copy
 from .random_id import ANSWER_PART, STATUS_PART, get_random_id
 from .scheduled_messages import MessageSender
@@ -128,7 +127,6 @@ class KurigramMessenger(
     StatusReplier,
     MessageDeleter,
     ChatReader,
-    AccountStatusReader,
 ):
     _PROGRESS_REACTION: ClassVar[str] = "👀"
 
@@ -156,9 +154,12 @@ class KurigramMessenger(
     # telegram shows a chat action for about 5 seconds, so it's repeated while the upload lasts
     _UPLOAD_ACTION_INTERVAL: ClassVar[float] = 4
 
-    def __init__(self, *, client: Client, sender: MessageSender) -> None:
+    def __init__(
+        self, *, client: Client, sender: MessageSender, presence: AccountPresence
+    ) -> None:
         self._client: Client = client
         self._sender: MessageSender = sender
+        self._presence: AccountPresence = presence
 
     @override
     async def show_progress(self, source: SourceMessage) -> None:
@@ -498,10 +499,7 @@ class KurigramMessenger(
     @override
     async def read_chat(self, *, chat_id: ChatId, max_message_id: MessageId) -> None:
         await self._client.read_chat_history(chat_id, max_id=max_message_id)
-
-    @override
-    async def is_online(self) -> bool:
-        return await is_online(self._client)
+        self._presence.mark_shown()
 
     # the text of a media message is its caption
     async def _edit_own_text(self, *, source: SourceMessage, text: RichText) -> None:

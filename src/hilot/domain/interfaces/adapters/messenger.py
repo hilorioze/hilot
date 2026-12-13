@@ -149,9 +149,9 @@ class ChatReader(Protocol):
     async def read_chat(self, *, chat_id: ChatId, max_message_id: MessageId) -> None: ...
 
 
-# the account is online while one of the owner's clients is
-class AccountStatusReader(Protocol):
-    async def is_online(self) -> bool: ...
+# the owner is online or was a moment ago
+class OwnerActivityReader(Protocol):
+    async def is_owner_active(self) -> bool: ...
 
 
 # the answer goes under the owner's command, so that its text stays in sight, and in reply to a command of the other side of a private chat

@@ -19,7 +19,7 @@ from hilot.domain.interfaces.adapters.chat_bot import ChatBot
 from hilot.domain.value_objects.check_in import BotChatState
 from hilot.domain.value_objects.message import MessageId
 
-from .account_status import is_online
+from .account_status import AccountPresence
 from .scheduled_messages import MessageSender
 
 
@@ -27,9 +27,12 @@ class KurigramChatBot(ChatBot):
     _REPLY_ATTEMPTS: ClassVar[int] = 30
     _REPLY_INTERVAL: ClassVar[float] = 1
 
-    def __init__(self, *, client: Client, sender: MessageSender) -> None:
+    def __init__(
+        self, *, client: Client, sender: MessageSender, presence: AccountPresence
+    ) -> None:
         self._client: Client = client
         self._sender: MessageSender = sender
+        self._presence: AccountPresence = presence
 
     @override
     async def get_state(self, bot: str) -> BotChatState:
@@ -77,9 +80,10 @@ class KurigramChatBot(ChatBot):
 
     @override
     async def read_messages(self, bot: str) -> None:
-        # reading shows the account online, so an offline one leaves the replies unread
-        if await is_online(self._client):
+        # reading shows the account online, so the replies stay unread while the owner is away
+        if await self._presence.is_owner_active():
             await self._client.read_chat_history(bot)
+            self._presence.mark_shown()
 
     async def _resolve_bot(self, bot: str) -> InputPeerUser:
         # a bot is always an `InputPeerUser`; kurigram returns `None` only for a `None` peer id

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from hilot.domain.entities.received_command import ReceivedCommand
-from hilot.domain.interfaces.adapters.messenger import AccountStatusReader, ChatReader
+from hilot.domain.interfaces.adapters.messenger import ChatReader, OwnerActivityReader
 from hilot.domain.interfaces.repositories.received_command import ReceivedCommandRepository
 from hilot.domain.interfaces.unit_of_work import UnitOfWork
 from hilot.domain.value_objects.message import AccountId, ChatId, MessageId, SourceMessage
@@ -65,12 +65,12 @@ class ReadCommand:
         self,
         *,
         command_reader: CommandReader,
-        account_status_reader: AccountStatusReader,
+        owner_activity_reader: OwnerActivityReader,
         received_command_repository: ReceivedCommandRepository,
         uow: UnitOfWork,
     ) -> None:
         self._command_reader: CommandReader = command_reader
-        self._account_status_reader: AccountStatusReader = account_status_reader
+        self._owner_activity_reader: OwnerActivityReader = owner_activity_reader
         self._received_command_repository: ReceivedCommandRepository = received_command_repository
         self._uow: UnitOfWork = uow
 
@@ -85,8 +85,8 @@ class ReadCommand:
                 )
             )
 
-        # reading shows the account online, so an offline one reads once the owner comes online
-        if await self._account_status_reader.is_online():
+        # reading shows the account online, so while the owner is away the commands are read once they come online
+        if await self._owner_activity_reader.is_owner_active():
             await self._command_reader.read_commands(
                 account_id=data.source.account_id, chat_id=data.source.chat_id
             )

@@ -35,7 +35,7 @@ from hilot.domain.value_objects.message import AccountId, ChatId, MessageId
 from hilot.infrastructure.database.sql.models.scheduled_message import ScheduledMessageModel
 from hilot.infrastructure.database.sql.upsert import upsert
 
-from .account_status import is_online
+from .account_status import AccountPresence
 
 type SendQuery = SendMessage | SendMedia | SendMultiMedia | SendInlineBotResult
 
@@ -186,18 +186,21 @@ class MessageSender:
     # telegram sends a message scheduled less than 10s ahead at once
     _DELAY: ClassVar[int] = 12
 
-    def __init__(self, *, client: Client, tracker: ScheduledMessageTracker) -> None:
+    def __init__(
+        self, *, client: Client, tracker: ScheduledMessageTracker, presence: AccountPresence
+    ) -> None:
         self._client: Client = client
         self._tracker: ScheduledMessageTracker = tracker
+        self._presence: AccountPresence = presence
 
     # the sent messages by their random ids; a random id sent before gets the message it went out with
     async def send(self, query: SendQuery) -> dict[int, MessageId]:
-        # an account online already shows nothing new by sending at once
-        if await is_online(self._client):
+        if await self._presence.is_owner_active():
             # telegram answers a sent text with its id alone, and the rest with the full updates
             result: Updates | UpdateShortSentMessage = cast(
                 Updates | UpdateShortSentMessage, await self._client.invoke(query)
             )
+            self._presence.mark_shown()
 
             return self._read_message_ids(query=query, result=result)
 
