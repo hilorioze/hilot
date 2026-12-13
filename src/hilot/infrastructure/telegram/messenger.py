@@ -11,7 +11,6 @@ from pyrogram.errors import (
     ChannelPrivate,
     FileReferenceExpired,
     MessageNotModified,
-    RandomIdDuplicate,
     ReactionInvalid,
 )
 from pyrogram.file_id import FileId as DecodedFileId
@@ -49,8 +48,6 @@ from pyrogram.raw.types.send_message_upload_document_action import (
 )
 from pyrogram.raw.types.send_message_upload_photo_action import SendMessageUploadPhotoAction
 from pyrogram.raw.types.send_message_upload_video_action import SendMessageUploadVideoAction
-from pyrogram.raw.types.update_message_id import UpdateMessageID
-from pyrogram.raw.types.updates_t import Updates
 from pyrogram.utils import get_input_media_from_file_id, get_raw_peer_id
 
 from hilot.domain.entities.cached_file import CachedFile
@@ -96,6 +93,7 @@ from hilot.domain.value_objects.text import RichText, TextStyle
 
 from .parsing import parse_attached_media, parse_content, parse_external_copy
 from .random_id import ANSWER_PART, get_random_id
+from .scheduled_messages import MessageSender
 
 
 class KurigramMessenger(
@@ -142,8 +140,9 @@ class KurigramMessenger(
     # telegram shows a chat action for about 5 seconds, so it's repeated while the upload lasts
     _UPLOAD_ACTION_INTERVAL: ClassVar[float] = 4
 
-    def __init__(self, *, client: Client) -> None:
+    def __init__(self, *, client: Client, sender: MessageSender) -> None:
         self._client: Client = client
+        self._sender: MessageSender = sender
 
     @override
     async def show_progress(self, source: SourceMessage) -> None:
@@ -156,9 +155,13 @@ class KurigramMessenger(
 
     @override
     async def hide_progress(self, source: SourceMessage) -> None:
-        message: types.Message = await self._get_message(
-            chat_id=source.chat_id, message_id=source.message_id, replies=0
-        )
+        # a deleted message takes the reaction with it
+        try:
+            message: types.Message = await self._get_message(
+                chat_id=source.chat_id, message_id=source.message_id, replies=0
+            )
+        except MessageGoneError:
+            return
 
         # the account's own reactions carry the order they were put on in
         chosen: list[types.Reaction] = sorted(
@@ -325,14 +328,7 @@ class KurigramMessenger(
         )
 
         with self._translate_errors():
-            # telegram answers a sent media with the full updates
-            updates: Updates = cast(Updates, await self._client.invoke(query))
-
-        message_ids: dict[int, MessageId] = {
-            update.random_id: MessageId(update.id)
-            for update in updates.updates
-            if isinstance(update, UpdateMessageID)
-        }
+            message_ids: dict[int, MessageId] = await self._sender.send(query)
 
         return [message_ids[random_id] for random_id in random_ids]
 
@@ -379,16 +375,15 @@ class KurigramMessenger(
     async def send_text(
         self, *, source: SourceMessage, part: int, text: str, quote: Link | None
     ) -> None:
-        with self._translate_errors():
-            await self._client.invoke(
-                SendMessage(
-                    peer=await self._resolve_peer(source.chat_id),
-                    message=text,
-                    random_id=get_random_id(source=source, part=part, index=0),
-                    reply_to=self._create_reply_to(message_id=source.message_id, quote=quote),
-                    silent=True,
-                )
+        await self._sender.send(
+            SendMessage(
+                peer=await self._resolve_peer(source.chat_id),
+                message=text,
+                random_id=get_random_id(source=source, part=part, index=0),
+                reply_to=self._create_reply_to(message_id=source.message_id, quote=quote),
+                silent=True,
             )
+        )
 
     # `t.me/c/` names a supergroup or a channel by its id without `-100`; the clients open no message of the other chats by it
     @override
@@ -411,40 +406,36 @@ class KurigramMessenger(
 
     @override
     async def reply_text(self, *, source: SourceMessage, text: RichText) -> None:
-        # a redelivered answer finds itself already sent
-        with suppress(RandomIdDuplicate):
-            await self._client.invoke(
-                SendMessage(
-                    peer=await self._resolve_peer(source.chat_id),
-                    message=text.get_text(),
-                    random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
-                    reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
-                    entities=self._create_entities(text),
-                    silent=True,
-                )
+        await self._sender.send(
+            SendMessage(
+                peer=await self._resolve_peer(source.chat_id),
+                message=text.get_text(),
+                random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
+                reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
+                entities=self._create_entities(text),
+                silent=True,
             )
+        )
 
     @override
     async def reply_text_file(self, *, source: SourceMessage, name: str, text: str) -> None:
         file: io.BytesIO = io.BytesIO(text.encode())
         file.name = name
 
-        # a redelivered answer finds itself already sent
-        with suppress(RandomIdDuplicate):
-            await self._client.invoke(
-                SendMedia(
-                    peer=await self._resolve_peer(source.chat_id),
-                    media=InputMediaUploadedDocument(
-                        file=cast(InputFile, await self._client.save_file(file)),
-                        mime_type="text/plain",
-                        attributes=[DocumentAttributeFilename(file_name=name)],
-                    ),
-                    message="",
-                    random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
-                    reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
-                    silent=True,
-                )
+        await self._sender.send(
+            SendMedia(
+                peer=await self._resolve_peer(source.chat_id),
+                media=InputMediaUploadedDocument(
+                    file=cast(InputFile, await self._client.save_file(file)),
+                    mime_type="text/plain",
+                    attributes=[DocumentAttributeFilename(file_name=name)],
+                ),
+                message="",
+                random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
+                reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
+                silent=True,
             )
+        )
 
     @classmethod
     def _create_entities(cls, text: RichText) -> list[MessageEntity] | None:
@@ -621,5 +612,3 @@ class KurigramMessenger(
             yield
         except FileReferenceExpired as error:
             raise FileReferenceExpiredError from error
-        except RandomIdDuplicate as error:
-            raise AlreadySentError from error

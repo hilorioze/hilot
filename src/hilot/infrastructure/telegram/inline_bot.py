@@ -35,8 +35,6 @@ from pyrogram.raw.types.input_peer_user import InputPeerUser
 from pyrogram.raw.types.input_reply_to_message import InputReplyToMessage
 from pyrogram.raw.types.input_user import InputUser
 from pyrogram.raw.types.messages.prepared_inline_message import PreparedInlineMessage
-from pyrogram.raw.types.update_message_id import UpdateMessageID
-from pyrogram.raw.types.updates_t import Updates
 
 from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.errors.messenger import RichUnavailableError
@@ -52,6 +50,7 @@ from hilot.domain.value_objects.rich import RichMedia, RichMessage
 from hilot.domain.value_objects.text import RichText, TextPart, TextStyle
 
 from .random_id import ANSWER_PART, get_random_id
+from .scheduled_messages import MessageSender
 
 _logger: logging.Logger = logging.getLogger(__name__)
 
@@ -87,9 +86,12 @@ class InlineBotRichMessenger(RichLimitReader, RichMediaUploader, RichSender, Ric
     # the inline result only carries the message, telegram shows neither its id nor its title
     _RESULT_ID: ClassVar[str] = "rich"
 
-    def __init__(self, *, bot: Bot, client: Client, local_mode: bool) -> None:
+    def __init__(
+        self, *, bot: Bot, client: Client, sender: MessageSender, local_mode: bool
+    ) -> None:
         self._bot: Bot = bot
         self._client: Client = client
+        self._sender: MessageSender = sender
         self._local_mode: bool = local_mode
 
     @override
@@ -125,16 +127,11 @@ class InlineBotRichMessenger(RichLimitReader, RichMediaUploader, RichSender, Ric
         self, *, source: SourceMessage, part: int, message: RichMessage, reply_to: MessageId
     ) -> MessageId:
         random_id: int = get_random_id(source=source, part=part, index=0)
-        updates: Updates = await self._send(
+        message_ids: dict[int, MessageId] = await self._send(
             source=source, message=message, random_id=random_id, reply_to=reply_to
         )
 
-        # telegram answers a repeated random id with the message it sent before
-        return next(
-            MessageId(update.id)
-            for update in updates.updates
-            if isinstance(update, UpdateMessageID) and update.random_id == random_id
-        )
+        return message_ids[random_id]
 
     @override
     async def reply_rich(self, *, source: SourceMessage, message: RichMessage) -> None:
@@ -178,24 +175,20 @@ class InlineBotRichMessenger(RichLimitReader, RichMediaUploader, RichSender, Ric
     # the bot prepares the message for the account, which sends it as the bot's inline result
     async def _send(
         self, *, source: SourceMessage, message: RichMessage, random_id: int, reply_to: MessageId
-    ) -> Updates:
+    ) -> dict[int, MessageId]:
         prepared: PreparedInlineMessage = await self._prepare(source=source, message=message)
 
         try:
-            # telegram answers a sent message with the full updates
-            return cast(
-                Updates,
-                await self._client.invoke(
-                    SendInlineBotResult(
-                        # kurigram returns `None` only for a `None` peer id
-                        peer=cast(InputPeer, await self._client.resolve_peer(source.chat_id)),
-                        random_id=random_id,
-                        query_id=prepared.query_id,
-                        id=prepared.result.id,
-                        reply_to=InputReplyToMessage(reply_to_msg_id=reply_to),
-                        silent=True,
-                    )
-                ),
+            return await self._sender.send(
+                SendInlineBotResult(
+                    # kurigram returns `None` only for a `None` peer id
+                    peer=cast(InputPeer, await self._client.resolve_peer(source.chat_id)),
+                    random_id=random_id,
+                    query_id=prepared.query_id,
+                    id=prepared.result.id,
+                    reply_to=InputReplyToMessage(reply_to_msg_id=reply_to),
+                    silent=True,
+                )
             )
         except ChatSendInlineForbidden as error:
             raise RichUnavailableError from error

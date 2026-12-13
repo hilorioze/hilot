@@ -53,7 +53,7 @@ from .di.inline_bot import InlineBotProvider
 from .di.media import TelegramFileHashProvider, WorkspaceProvider
 from .di.queue import QueueProvider
 from .di.s3 import S3Provider
-from .di.telegram import SessionProvider, TelegramProvider
+from .di.telegram import MessengerProvider, SessionProvider, TelegramProvider
 from .di.transcriptions import CachedTranscriptProvider
 from .di.watermarks import CachedWatermarkCheckProvider, DetectableMediaMatcherProvider
 from .worker import configure_logging, create_shutdown_event, run_worker
@@ -88,6 +88,7 @@ async def run() -> None:
         QueueProvider(),
         SessionProvider(),
         TelegramProvider(),
+        MessengerProvider(),
         InlineBotProvider(),
         HandlerProvider(),
         FormatterProvider(),

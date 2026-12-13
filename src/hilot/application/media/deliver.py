@@ -157,18 +157,17 @@ class DeliverMedia:
         if not await self._message_reader.message_exists(source):
             return
 
-        # the reaction stands for the download, the upload shows its own progress
-        if request.shows_progress():
-            await self._progress_indicator.hide_progress(source)
-
         try:
             await self._deliver(data.result)
-        # a cached file whose message is gone is downloaded again
+        # a cached file whose message is gone is downloaded again, under the same reaction
         except MessageGoneError:
-            if request.shows_progress():
-                await self._progress_indicator.show_progress(source)
-
             await self._download_scheduler.schedule_download(data.result.request)
+
+            return
+
+        # an offline account sends on schedule, so the reaction stays until the media are in the chat
+        if request.shows_progress():
+            await self._progress_indicator.hide_progress(source)
 
     async def _deliver(self, result: DownloadResult) -> None:
         request: DownloadRequest = result.request
@@ -189,7 +188,7 @@ class DeliverMedia:
 
             sent: _SentPart = _SentPart(message_ids=[], cached_files=[])
 
-            # a duplicate send means an earlier attempt delivered the part but crashed before saving it
+            # a media already in the message means an earlier attempt attached it but crashed before saving it
             with suppress(AlreadySentError):
                 if isinstance(content, Failure):
                     await self._send_failure(request=result.request, part=part, failure=content)
@@ -280,7 +279,7 @@ class DeliverMedia:
             if isinstance(content, Failure):
                 continue
 
-            # a part sent by an attempt that crashed before saving it has no messages
+            # a part attached by an attempt that crashed before saving it has no messages
             for item, message_id in zip(content.media, message_ids.get(part, []), strict=False):
                 media.setdefault(item.post, []).append((item.info, message_id))
 

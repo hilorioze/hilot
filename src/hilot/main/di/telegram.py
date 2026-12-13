@@ -2,6 +2,7 @@ from dishka import AnyOf, Provider, Scope, from_context, provide
 from pyrogram import Client
 from pyrogram.raw.all import layer
 from pyrogram.storage.storage import Storage
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
 from hilot.domain.interfaces.adapters.messenger import (
@@ -29,9 +30,14 @@ from hilot.infrastructure.telegram.authorization import Authorization
 from hilot.infrastructure.telegram.chat_bot import KurigramChatBot
 from hilot.infrastructure.telegram.client import create_client
 from hilot.infrastructure.telegram.messenger import KurigramMessenger
+from hilot.infrastructure.telegram.scheduled_messages import (
+    MessageSender,
+    ScheduledMessageTracker,
+)
 from hilot.infrastructure.telegram.storage import SQLStorage
 from hilot.infrastructure.telegram.text_measurer import TelegramTextMeasurer
 from hilot.main.config.telegram import TelegramConfig
+from hilot.main.config.worker import BotConfig
 from hilot.presentation.telegram.command_answerer import ChatCommandAnswerer
 
 
@@ -70,6 +76,29 @@ class TelegramProvider(Provider):
             storage=storage,
         )
 
+    text_measurer = provide(TelegramTextMeasurer, provides=TextMeasurer, scope=Scope.APP)
+
+
+# the account sends on schedule, which needs the database and the handlers' age limit
+class MessengerProvider(Provider):
+    @provide(scope=Scope.APP)
+    def get_scheduled_message_tracker(
+        self,
+        *,
+        session_maker: async_sessionmaker[AsyncSession],
+        account_id: AccountId,
+        config: BotConfig,
+    ) -> ScheduledMessageTracker:
+        return ScheduledMessageTracker(
+            session_maker=session_maker,
+            account_id=account_id,
+            max_message_age=config.max_message_age,
+        )
+
+    message_sender = provide(MessageSender, scope=Scope.APP)
+
+    chat_bot = provide(KurigramChatBot, provides=ChatBot, scope=Scope.APP)
+
     messenger = provide(
         KurigramMessenger,
         provides=AnyOf[
@@ -92,8 +121,5 @@ class TelegramProvider(Provider):
         ],
         scope=Scope.APP,
     )
-    text_measurer = provide(TelegramTextMeasurer, provides=TextMeasurer, scope=Scope.APP)
 
     command_answerer = provide(ChatCommandAnswerer, provides=CommandAnswerer, scope=Scope.APP)
-
-    chat_bot = provide(KurigramChatBot, provides=ChatBot, scope=Scope.APP)

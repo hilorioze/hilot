@@ -4,6 +4,7 @@ from typing import ClassVar, cast, override
 from pyrogram import Client, types
 from pyrogram.raw.base.input_dialog_peer import InputDialogPeer as BaseInputDialogPeer
 from pyrogram.raw.functions.messages.get_peer_dialogs import GetPeerDialogs
+from pyrogram.raw.functions.messages.send_message import SendMessage
 from pyrogram.raw.functions.users.get_full_user import GetFullUser
 from pyrogram.raw.types.input_dialog_peer import InputDialogPeer
 from pyrogram.raw.types.input_peer_user import InputPeerUser
@@ -15,18 +16,21 @@ from hilot.domain.errors.messenger import ButtonNotFoundError
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
 from hilot.domain.value_objects.message import MessageId
 
+from .account_status import is_online
+from .scheduled_messages import MessageSender
+
 
 class KurigramChatBot(ChatBot):
     _REPLY_ATTEMPTS: ClassVar[int] = 30
     _REPLY_INTERVAL: ClassVar[float] = 1
 
-    def __init__(self, *, client: Client) -> None:
+    def __init__(self, *, client: Client, sender: MessageSender) -> None:
         self._client: Client = client
+        self._sender: MessageSender = sender
 
     @override
     async def is_used(self, bot: str) -> bool:
-        # a bot is always an `InputPeerUser`; kurigram returns `None` only for a `None` peer id
-        peer: InputPeerUser = cast(InputPeerUser, await self._client.resolve_peer(bot))
+        peer: InputPeerUser = await self._resolve_bot(bot)
         dialog_peers: list[BaseInputDialogPeer] = [InputDialogPeer(peer=peer)]
 
         dialogs: PeerDialogs = await self._client.invoke(GetPeerDialogs(peers=dialog_peers))
@@ -39,12 +43,13 @@ class KurigramChatBot(ChatBot):
 
     @override
     async def send_command(self, *, bot: str, command: str) -> MessageId:
-        # kurigram returns `None` only for a scheduled message
-        message: types.Message = cast(
-            types.Message, await self._client.send_message(chat_id=bot, text=command)
+        random_id: int = self._client.rnd_id()
+
+        message_ids: dict[int, MessageId] = await self._sender.send(
+            SendMessage(peer=await self._resolve_bot(bot), message=command, random_id=random_id)
         )
 
-        return MessageId(message.id)
+        return message_ids[random_id]
 
     @override
     async def press_button(self, *, bot: str, after: MessageId, data: str) -> str:
@@ -58,7 +63,13 @@ class KurigramChatBot(ChatBot):
 
     @override
     async def read_messages(self, bot: str) -> None:
-        await self._client.read_chat_history(bot)
+        # reading shows the account online, so an offline one leaves the replies unread
+        if await is_online(self._client):
+            await self._client.read_chat_history(bot)
+
+    async def _resolve_bot(self, bot: str) -> InputPeerUser:
+        # a bot is always an `InputPeerUser`; kurigram returns `None` only for a `None` peer id
+        return cast(InputPeerUser, await self._client.resolve_peer(bot))
 
     async def _wait_for_button(self, *, bot: str, after: MessageId, data: str) -> types.Message:
         for _ in range(self._REPLY_ATTEMPTS):

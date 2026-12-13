@@ -7,6 +7,7 @@ from .cookie import CookieModel
 from .delivered_part import DeliveredPartModel
 from .detection_account import DetectionAccountModel, DetectionQuotaModel
 from .peer import PeerModel
+from .scheduled_message import ScheduledMessageModel
 from .stored_file import StoredFileModel
 from .telegram_file_hash import TelegramFileHashModel
 from .update_state import UpdateStateModel
@@ -23,6 +24,7 @@ __all__ = [
     "DetectionAccountModel",
     "DetectionQuotaModel",
     "PeerModel",
+    "ScheduledMessageModel",
     "StoredFileModel",
     "TelegramFileHashModel",
     "UpdateStateModel",

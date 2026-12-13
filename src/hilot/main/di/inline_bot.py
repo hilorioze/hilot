@@ -16,6 +16,7 @@ from hilot.domain.interfaces.adapters.messenger import (
 from hilot.domain.interfaces.repositories.bot_file import BotFileRepository
 from hilot.infrastructure.database.sql.repositories.bot_file import SQLBotFileRepository
 from hilot.infrastructure.telegram.inline_bot import InlineBotRichMessenger
+from hilot.infrastructure.telegram.scheduled_messages import MessageSender
 from hilot.main.config.inline_bot import InlineBotConfig
 from hilot.main.config.telegram import TelegramConfig
 
@@ -48,9 +49,11 @@ class InlineBotProvider(Provider):
         provides=AnyOf[RichLimitReader, RichMediaUploader, RichSender, RichReplier],
     )
     def get_rich_messenger(
-        self, *, bot: Bot, client: Client, config: InlineBotConfig
+        self, *, bot: Bot, client: Client, sender: MessageSender, config: InlineBotConfig
     ) -> InlineBotRichMessenger:
-        return InlineBotRichMessenger(bot=bot, client=client, local_mode=config.local_mode)
+        return InlineBotRichMessenger(
+            bot=bot, client=client, sender=sender, local_mode=config.local_mode
+        )
 
     @provide(scope=Scope.REQUEST)
     def get_bot_file_repository(self, *, session: AsyncSession, bot: Bot) -> BotFileRepository:
