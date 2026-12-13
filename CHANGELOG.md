@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/hilorioze/hilot/compare/v0.2.1...v0.3.0) (2026-12-13)
+
+
+### Features
+
+* send and read at once after owner activity ([6f5aa8d](https://github.com/hilorioze/hilot/commit/6f5aa8d717358077ac888752c3c28fc074335986))
+
 ## [0.2.1](https://github.com/hilorioze/hilot/compare/v0.2.0...v0.2.1) (2026-12-13)
 
 
