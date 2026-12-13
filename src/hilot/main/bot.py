@@ -11,6 +11,7 @@ from dishka import (
 )
 from pyrogram import Client
 
+from hilot.application.accounts.running import MarkAccountRunning, RunningAccountCheck
 from hilot.application.check_ins.check_in import RunCheckIn
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.deliver import DeliverMedia
@@ -35,6 +36,7 @@ from hilot.infrastructure.queue.routes import (
 )
 from hilot.infrastructure.telegram.authorization import Authorization
 from hilot.presentation.schedule.check_ins import run_check_ins
+from hilot.presentation.schedule.running import mark_running
 from hilot.presentation.taskiq.media import deliver_media, postpone_download, postpone_transcode
 from hilot.presentation.taskiq.transcriptions import reply_transcription
 from hilot.presentation.taskiq.watermarks import reply_watermark_check
@@ -70,6 +72,7 @@ class _InteractorProvider(Provider):
     reply_chain = provide(ReplyChain)
     link_finder = provide(SupportedLinkFinder)
     request_status = provide(RequestStatus)
+    running_account_check = provide(RunningAccountCheck)
 
     interactors = provide_all(
         RequestDownload,
@@ -81,6 +84,7 @@ class _InteractorProvider(Provider):
         RequestTranscription,
         ReplyTranscription,
         RunCheckIn,
+        MarkAccountRunning,
     )
 
 
@@ -125,6 +129,10 @@ async def run() -> None:
     client: Client = await container.get(Client)
 
     async with client, asyncio.TaskGroup() as group:
+        # the bots of the other accounts leave this account's messages to it while it catches up on them after a restart
+        running_task: asyncio.Task[None] = group.create_task(
+            mark_running(container=container, catch_up_period=schema.bot.max_message_age)
+        )
         check_in_tasks: list[asyncio.Task[None]] = [
             group.create_task(
                 run_check_ins(
@@ -153,7 +161,8 @@ async def run() -> None:
             shutdown=create_shutdown_event(),
         )
 
-        # the check-ins never finish; stop them with the worker
+        # the check-ins and the marks never finish; stop them with the worker
+        running_task.cancel()
         for task in check_in_tasks:
             task.cancel()
 

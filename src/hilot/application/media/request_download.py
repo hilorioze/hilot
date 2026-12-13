@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from hilot.application.accounts.running import RunningAccountCheck
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.domain.interfaces.adapters.download_scheduler import DownloadScheduler
 from hilot.domain.interfaces.adapters.failure_formatter import FailureFormatter
@@ -44,6 +45,7 @@ class RequestDownload:
         failure_formatter: FailureFormatter,
         upload_limit_reader: UploadLimitReader,
         download_scheduler: DownloadScheduler,
+        running_account_check: RunningAccountCheck,
     ) -> None:
         self._reply_chain: ReplyChain = reply_chain
         self._link_finder: SupportedLinkFinder = link_finder
@@ -52,8 +54,12 @@ class RequestDownload:
         self._failure_formatter: FailureFormatter = failure_formatter
         self._upload_limit_reader: UploadLimitReader = upload_limit_reader
         self._download_scheduler: DownloadScheduler = download_scheduler
+        self._running_account_check: RunningAccountCheck = running_account_check
 
     async def __call__(self, data: RequestDownloadDTO) -> None:
+        if await self._running_account_check.is_handled_by_sender(data.source):
+            return
+
         content: MessageContent = (
             # links no extractor takes count too, the answer tells there's nothing to download
             await self._reply_chain.find(

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from hilot.application.accounts.running import RunningAccountCheck
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.domain.entities.cached_transcript import CachedTranscript
 from hilot.domain.interfaces.adapters.file_storage import FileStorage
@@ -55,6 +56,7 @@ class RequestTranscription:
         transcription_scheduler: TranscriptionScheduler,
         reply_scheduler: TranscriptionReplyScheduler,
         cached_transcript_repository: CachedTranscriptRepository,
+        running_account_check: RunningAccountCheck,
         uow: UnitOfWork,
     ) -> None:
         self._reply_chain: ReplyChain = reply_chain
@@ -69,9 +71,13 @@ class RequestTranscription:
         self._cached_transcript_repository: CachedTranscriptRepository = (
             cached_transcript_repository
         )
+        self._running_account_check: RunningAccountCheck = running_account_check
         self._uow: UnitOfWork = uow
 
     async def __call__(self, data: RequestTranscriptionDTO) -> None:
+        if await self._running_account_check.is_handled_by_sender(data.source):
+            return
+
         # media without speech, like a photo, stops the command too, with nothing to transcribe
         content: MessageContent = await self._reply_chain.find(
             content=data.content, takes=lambda content: content.has_media

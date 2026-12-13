@@ -11,12 +11,16 @@ from sqlalchemy.ext.asyncio import (
 from hilot.domain.interfaces.adapters.media_lock import MediaLock
 from hilot.domain.interfaces.repositories.cached_file import CachedFileRepository
 from hilot.domain.interfaces.repositories.delivered_part import DeliveredPartRepository
+from hilot.domain.interfaces.repositories.running_account import RunningAccountRepository
 from hilot.domain.interfaces.repositories.status_message import StatusMessageRepository
 from hilot.domain.interfaces.unit_of_work import UnitOfWork
 from hilot.infrastructure.database.sql.media_lock import SQLMediaLock
 from hilot.infrastructure.database.sql.repositories.cached_file import SQLCachedFileRepository
 from hilot.infrastructure.database.sql.repositories.delivered_part import (
     SQLDeliveredPartRepository,
+)
+from hilot.infrastructure.database.sql.repositories.running_account import (
+    SQLRunningAccountRepository,
 )
 from hilot.infrastructure.database.sql.repositories.status_message import (
     SQLStatusMessageRepository,
@@ -62,4 +66,7 @@ class DatabaseProvider(Provider):
     )
     status_message_repository = provide(
         SQLStatusMessageRepository, provides=StatusMessageRepository, scope=Scope.REQUEST
+    )
+    running_account_repository = provide(
+        SQLRunningAccountRepository, provides=RunningAccountRepository, scope=Scope.REQUEST
     )

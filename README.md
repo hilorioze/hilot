@@ -10,6 +10,8 @@ A multi-functional Telegram userbot.
 
 The commands work in any chat, on the message they're sent with or the one they reply to, going down the replies past messages with nothing for them.
 
+In a private chat with another account running hilot, the links and voice messages of that account are left to its own hilot.
+
 ## Running
 
 - `hilot-bot`: the Telegram client

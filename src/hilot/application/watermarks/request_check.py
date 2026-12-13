@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from hilot.application.accounts.running import RunningAccountCheck
 from hilot.application.commands.reply_chain import ReplyChain
 from hilot.application.media.links import SupportedLinkFinder
 from hilot.domain.entities.cached_watermark_check import CachedWatermarkCheck
@@ -73,6 +74,7 @@ class RequestWatermarkCheck:
         uow: UnitOfWork,
         download_scheduler: DownloadScheduler,
         check_scheduler: WatermarkCheckScheduler,
+        running_account_check: RunningAccountCheck,
         reply_scheduler: WatermarkReplyScheduler,
     ) -> None:
         self._reply_chain: ReplyChain = reply_chain
@@ -93,9 +95,13 @@ class RequestWatermarkCheck:
         self._uow: UnitOfWork = uow
         self._download_scheduler: DownloadScheduler = download_scheduler
         self._check_scheduler: WatermarkCheckScheduler = check_scheduler
+        self._running_account_check: RunningAccountCheck = running_account_check
         self._reply_scheduler: WatermarkReplyScheduler = reply_scheduler
 
     async def __call__(self, data: RequestWatermarkCheckDTO) -> None:
+        if await self._running_account_check.is_handled_by_sender(data.source):
+            return
+
         # media of a type the detector can't take and links no extractor takes count too, the answer tells about them
         content: MessageContent = await self._reply_chain.find(
             content=data.content, takes=lambda content: content.has_media or bool(content.links)

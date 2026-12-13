@@ -9,6 +9,7 @@ from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.cached_transcript import CachedTranscript
 from hilot.domain.entities.cached_watermark_check import CachedWatermarkCheck
 from hilot.domain.entities.delivered_part import DeliveredPart
+from hilot.domain.entities.running_account import RunningAccount
 from hilot.domain.entities.status_message import StatusMessage
 from hilot.domain.entities.stored_file import StoredFile
 from hilot.domain.entities.telegram_file_hash import TelegramFileHash
@@ -143,6 +144,10 @@ def convert_cached_file_entity_to_row(cached_file: CachedFile) -> dict[str, Any]
 
 def convert_delivered_part_entity_to_row(delivered_part: DeliveredPart) -> dict[str, Any]:
     return _ROW_RETORT.dump(delivered_part) | {"expires_at": delivered_part.get_expiry()}
+
+
+def convert_running_account_entity_to_row(running_account: RunningAccount) -> dict[str, Any]:
+    return _ROW_RETORT.dump(running_account)
 
 
 def convert_status_message_entity_to_row(status_message: StatusMessage) -> dict[str, Any]:
