@@ -51,6 +51,9 @@ class TranscriptionReply:
 
     outcome: Transcript | TranscriptionQuotaExceeded | TranscriptionFailure
 
+    # a transcript kept from before is answered before any progress shows
+    shows_progress: bool
+
     # a video note is often filmed without a word, so a media transcribed by itself says nothing then
     def is_silent(self) -> bool:
         return (

@@ -10,6 +10,7 @@ from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.entities.delivered_part import DeliveredPart
 from hilot.domain.errors.messenger import (
     AlreadySentError,
+    CalledOffError,
     FileReferenceExpiredError,
     MessageGoneError,
     RichUnavailableError,
@@ -153,25 +154,31 @@ class DeliverMedia:
         request: DownloadRequest = data.result.request
         source: SourceMessage = request.source
 
-        # a message sent by mistake and deleted right away gets no reply
-        if not await self._message_reader.message_exists(source):
-            return
-
         try:
-            await self._deliver(data.result)
+            is_kept: bool = await self._deliver(data.result)
         # a cached file whose message is gone is downloaded again, under the same reaction
         except MessageGoneError:
             await self._download_scheduler.schedule_download(data.result.request)
 
+            return
+        # the owner can delete a part the account was to send
+        except CalledOffError:
+            is_kept = False
+
+        if not is_kept:
             return
 
         # an offline account sends on schedule, so the reaction stays until the media are in the chat
         if request.shows_progress():
             await self._progress_indicator.hide_progress(source)
 
-    async def _deliver(self, result: DownloadResult) -> None:
+    # whether the owner kept the request, which they can call off before it's delivered or while its earlier parts upload
+    async def _deliver(self, result: DownloadResult) -> bool:
         request: DownloadRequest = result.request
         source: SourceMessage = request.source
+
+        if await self._is_called_off(request):
+            return False
 
         async with self._uow:
             delivered_parts: list[DeliveredPart] = await self._delivered_part_repository.get_all(
@@ -182,9 +189,8 @@ class DeliverMedia:
             if any(delivered_part.part == part for delivered_part in delivered_parts):
                 continue
 
-            # the message can be deleted while the earlier parts upload
-            if part and not await self._message_reader.message_exists(source):
-                return
+            if part and await self._is_called_off(request):
+                return False
 
             sent: _SentPart = _SentPart(message_ids=[], cached_files=[])
 
@@ -220,6 +226,13 @@ class DeliverMedia:
 
         if request.answers_command():
             await self._answer_command(result)
+
+        return True
+
+    async def _is_called_off(self, request: DownloadRequest) -> bool:
+        return await self._message_reader.is_called_off(
+            source=request.source, shows_progress=request.shows_progress()
+        )
 
     # the command names each post it delivered and leads to its media, then each failure
     async def _answer_command(self, result: DownloadResult) -> None:

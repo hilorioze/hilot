@@ -155,6 +155,7 @@ class RequestWatermarkCheck:
                 WatermarkReply(
                     source=source,
                     results=[entry for entry in entries if isinstance(entry, WatermarkResult)],
+                    shows_progress=False,
                 )
             )
 

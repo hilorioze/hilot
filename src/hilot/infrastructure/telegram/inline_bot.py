@@ -1,7 +1,7 @@
 import logging
 import re
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -37,7 +37,7 @@ from pyrogram.raw.types.input_user import InputUser
 from pyrogram.raw.types.messages.prepared_inline_message import PreparedInlineMessage
 
 from hilot.domain.entities.cached_file import CachedFile
-from hilot.domain.errors.messenger import RichUnavailableError
+from hilot.domain.errors.messenger import CalledOffError, RichUnavailableError
 from hilot.domain.interfaces.adapters.messenger import (
     RichLimitReader,
     RichMediaUploader,
@@ -135,13 +135,15 @@ class InlineBotRichMessenger(RichLimitReader, RichMediaUploader, RichSender, Ric
 
     @override
     async def reply_rich(self, *, source: SourceMessage, message: RichMessage) -> None:
-        # a redelivered answer gets the message sent before
-        await self._send(
-            source=source,
-            message=message,
-            random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
-            reply_to=source.message_id,
-        )
+        # the owner can delete an answer while it's scheduled, as after it's sent
+        with suppress(CalledOffError):
+            # a redelivered answer gets the message sent before
+            await self._send(
+                source=source,
+                message=message,
+                random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
+                reply_to=source.message_id,
+            )
 
     async def _send_file(
         self, *, account_id: AccountId, media: StoredMedia | CachedFile, file: FSInputFile

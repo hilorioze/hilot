@@ -23,8 +23,9 @@ class ProgressIndicator(Protocol):
     async def hide_progress(self, source: SourceMessage) -> None: ...
 
 
+# the owner calls a request off by deleting its message, or by taking the reaction of its progress off without putting another one
 class MessageReader(Protocol):
-    async def message_exists(self, source: SourceMessage) -> bool: ...
+    async def is_called_off(self, *, source: SourceMessage, shows_progress: bool) -> bool: ...
 
 
 class MessageContentReader(Protocol):

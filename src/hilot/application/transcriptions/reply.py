@@ -7,6 +7,7 @@ from hilot.domain.errors.messenger import RichUnavailableError
 from hilot.domain.interfaces.adapters.messenger import (
     CaptionLimitReader,
     CommandAnswerer,
+    MessageReader,
     ProgressIndicator,
     RichLimitReader,
     RichReplier,
@@ -50,6 +51,7 @@ class ReplyTranscription:
         text_limit_reader: TextLimitReader,
         rich_limit_reader: RichLimitReader,
         text_measurer: TextMeasurer,
+        message_reader: MessageReader,
         progress_indicator: ProgressIndicator,
         transcription_formatter: TranscriptionFormatter,
         cached_transcript_repository: CachedTranscriptRepository,
@@ -64,6 +66,7 @@ class ReplyTranscription:
         self._text_limit_reader: TextLimitReader = text_limit_reader
         self._rich_limit_reader: RichLimitReader = rich_limit_reader
         self._text_measurer: TextMeasurer = text_measurer
+        self._message_reader: MessageReader = message_reader
         self._progress_indicator: ProgressIndicator = progress_indicator
         self._transcription_formatter: TranscriptionFormatter = transcription_formatter
         self._cached_transcript_repository: CachedTranscriptRepository = (
@@ -74,6 +77,7 @@ class ReplyTranscription:
     async def __call__(self, data: ReplyTranscriptionDTO) -> None:
         source: SourceMessage = data.reply.source
 
+        # a request called off keeps its transcript for the next one of the same media
         if isinstance(data.reply.outcome, Transcript):
             async with self._uow:
                 await self._cached_transcript_repository.save(
@@ -84,6 +88,12 @@ class ReplyTranscription:
                     )
                 )
 
+        if await self._message_reader.is_called_off(
+            source=source, shows_progress=data.reply.shows_progress
+        ):
+            return
+
+        if isinstance(data.reply.outcome, Transcript):
             await self._place_transcript(source=source, transcript=data.reply.outcome)
         elif not data.reply.is_silent():
             await self._command_answerer.answer_command(
@@ -101,7 +111,7 @@ class ReplyTranscription:
             )
 
         # an edit keeps the reactions, so the reaction is taken off after it
-        if source.allows_reactions():
+        if data.reply.shows_progress:
             await self._progress_indicator.hide_progress(source)
 
     # the owner's message takes the transcript under its text when it has one, the others get it in reply, as a rich message when it's long,

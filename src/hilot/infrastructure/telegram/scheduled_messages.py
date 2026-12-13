@@ -30,6 +30,7 @@ from pyrogram.utils import get_peer_id
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from hilot.domain.errors.messenger import CalledOffError
 from hilot.domain.value_objects.message import AccountId, ChatId, MessageId
 from hilot.infrastructure.database.sql.models.scheduled_message import ScheduledMessageModel
 from hilot.infrastructure.database.sql.upsert import upsert
@@ -128,16 +129,8 @@ class ScheduledMessageTracker:
                 and await self._is_remembered(update.message)
             ):
                 raise StopPropagation
-        # telegram also deletes a message unsent, and an inline result once more after sending it
-        elif isinstance(update, UpdateDeleteScheduledMessages) and update.sent_messages:
-            chat_id: ChatId = ChatId(get_peer_id(update.peer))
-
-            for scheduled_id, message_id in zip(
-                update.messages, update.sent_messages, strict=True
-            ):
-                # the other sessions of the account schedule messages too
-                if (random_id := self._random_ids.pop((chat_id, scheduled_id), None)) is not None:
-                    self._finish_delivery(random_id=random_id, message_id=MessageId(message_id))
+        elif isinstance(update, UpdateDeleteScheduledMessages):
+            self._finish_deliveries(update)
         # the updates kurigram catches up on tell a delivered message by its random id
         elif isinstance(update, UpdateMessageID):
             self._finish_delivery(random_id=update.random_id, message_id=MessageId(update.id))
@@ -151,9 +144,31 @@ class ScheduledMessageTracker:
                 is not None
             )
 
-    def _finish_delivery(self, *, random_id: int, message_id: MessageId) -> None:
+    # telegram deletes a scheduled message once it sends it, and an inline result once more after that
+    def _finish_deliveries(self, update: UpdateDeleteScheduledMessages) -> None:
+        chat_id: ChatId = ChatId(get_peer_id(update.peer))
+
+        for index, scheduled_id in enumerate(update.messages):
+            # the other sessions of the account schedule messages too
+            if (random_id := self._random_ids.pop((chat_id, scheduled_id), None)) is None:
+                continue
+
+            self._finish_delivery(
+                random_id=random_id,
+                # the owner can delete a scheduled message before telegram sends it
+                message_id=None
+                if update.sent_messages is None
+                else MessageId(update.sent_messages[index]),
+            )
+
+    def _finish_delivery(self, *, random_id: int, message_id: MessageId | None) -> None:
         # the delivery can come both live and caught up on
-        if (delivery := self._deliveries.pop(random_id, None)) is not None:
+        if (delivery := self._deliveries.pop(random_id, None)) is None:
+            return
+
+        if message_id is None:
+            delivery.set_exception(CalledOffError)
+        else:
             delivery.set_result(message_id)
 
 

@@ -160,9 +160,14 @@ class WatermarkReply:
 
     results: list[WatermarkResult]
 
+    # the outcomes known at once are answered before any progress shows
+    shows_progress: bool
+
+    # a bug comes up only once the check is underway, with its progress shown
     @classmethod
     def from_bug(cls, source: SourceMessage) -> Self:
         return cls(
             source=source,
             results=[WatermarkResult(label=MediaLabel.empty(), outcome=WatermarkFailure.BUG)],
+            shows_progress=source.allows_reactions(),
         )

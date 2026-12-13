@@ -112,6 +112,7 @@ class RequestTranscription:
                     trigger=data.trigger,
                     file_unique_id=media.file_unique_id,
                     outcome=cached_transcript.transcript,
+                    shows_progress=False,
                 )
             )
 

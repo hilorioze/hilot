@@ -88,7 +88,11 @@ class CheckWatermark:
         ]
 
         await self._reply_scheduler.schedule_reply(
-            WatermarkReply(source=data.request.source, results=results)
+            WatermarkReply(
+                source=data.request.source,
+                results=results,
+                shows_progress=data.request.source.allows_reactions(),
+            )
         )
 
     async def _check_target(

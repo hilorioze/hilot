@@ -10,6 +10,7 @@ from pyrogram import Client, types
 from pyrogram.errors import (
     ChannelPrivate,
     FileReferenceExpired,
+    MessageIdInvalid,
     MessageNotModified,
     ReactionInvalid,
 )
@@ -53,6 +54,7 @@ from pyrogram.utils import get_input_media_from_file_id, get_raw_peer_id
 from hilot.domain.entities.cached_file import CachedFile
 from hilot.domain.errors.messenger import (
     AlreadySentError,
+    CalledOffError,
     FileReferenceExpiredError,
     MessageGoneError,
 )
@@ -83,6 +85,7 @@ from hilot.domain.value_objects.media import (
 )
 from hilot.domain.value_objects.message import (
     ChatId,
+    ChatKind,
     ContentLocation,
     Link,
     MessageContent,
@@ -163,15 +166,7 @@ class KurigramMessenger(
         except MessageGoneError:
             return
 
-        # the account's own reactions carry the order they were put on in
-        chosen: list[types.Reaction] = sorted(
-            (
-                reaction
-                for reaction in (message.reactions.reactions if message.reactions else [])
-                if reaction.chosen_order is not None
-            ),
-            key=lambda reaction: cast(int, reaction.chosen_order),
-        )
+        chosen: list[types.Reaction] = self._find_chosen_reactions(message)
 
         # the owner can replace the reaction or take it off from another client
         if all(reaction.emoji != self._PROGRESS_REACTION for reaction in chosen):
@@ -192,15 +187,20 @@ class KurigramMessenger(
         )
 
     @override
-    async def message_exists(self, source: SourceMessage) -> bool:
+    async def is_called_off(self, *, source: SourceMessage, shows_progress: bool) -> bool:
         try:
-            await self._get_message(
+            message: types.Message = await self._get_message(
                 chat_id=source.chat_id, message_id=source.message_id, replies=0
             )
         except MessageGoneError:
+            return True
+
+        # the owner keeps the request with any reaction, the one of its progress or another one put instead
+        if not shows_progress or self._find_chosen_reactions(message):
             return False
 
-        return True
+        # a group can leave the reaction out of the ones it allows, then the request never had it
+        return await self._allows_progress_reaction(source)
 
     @override
     async def read_content(self, location: ContentLocation) -> MessageContent:
@@ -392,8 +392,8 @@ class KurigramMessenger(
 
     @override
     async def edit_text(self, *, source: SourceMessage, text: RichText) -> None:
-        # the text of a media message is its caption; a redelivered answer finds its text already in place
-        with suppress(MessageNotModified):
+        # the text of a media message is its caption; a redelivered answer finds its text already in place; the owner can delete the message in the meantime
+        with suppress(MessageNotModified, MessageIdInvalid):
             # kurigram's `edit_message_text` drops the entities it is given
             await self._client.invoke(
                 EditMessage(
@@ -406,36 +406,40 @@ class KurigramMessenger(
 
     @override
     async def reply_text(self, *, source: SourceMessage, text: RichText) -> None:
-        await self._sender.send(
-            SendMessage(
-                peer=await self._resolve_peer(source.chat_id),
-                message=text.get_text(),
-                random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
-                reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
-                entities=self._create_entities(text),
-                silent=True,
+        # the owner can delete an answer while it's scheduled, as after it's sent
+        with suppress(CalledOffError):
+            await self._sender.send(
+                SendMessage(
+                    peer=await self._resolve_peer(source.chat_id),
+                    message=text.get_text(),
+                    random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
+                    reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
+                    entities=self._create_entities(text),
+                    silent=True,
+                )
             )
-        )
 
     @override
     async def reply_text_file(self, *, source: SourceMessage, name: str, text: str) -> None:
         file: io.BytesIO = io.BytesIO(text.encode())
         file.name = name
 
-        await self._sender.send(
-            SendMedia(
-                peer=await self._resolve_peer(source.chat_id),
-                media=InputMediaUploadedDocument(
-                    file=cast(InputFile, await self._client.save_file(file)),
-                    mime_type="text/plain",
-                    attributes=[DocumentAttributeFilename(file_name=name)],
-                ),
-                message="",
-                random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
-                reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
-                silent=True,
+        # the owner can delete an answer while it's scheduled, as after it's sent
+        with suppress(CalledOffError):
+            await self._sender.send(
+                SendMedia(
+                    peer=await self._resolve_peer(source.chat_id),
+                    media=InputMediaUploadedDocument(
+                        file=cast(InputFile, await self._client.save_file(file)),
+                        mime_type="text/plain",
+                        attributes=[DocumentAttributeFilename(file_name=name)],
+                    ),
+                    message="",
+                    random_id=get_random_id(source=source, part=ANSWER_PART, index=0),
+                    reply_to=self._create_reply_to(message_id=source.message_id, quote=None),
+                    silent=True,
+                )
             )
-        )
 
     @classmethod
     def _create_entities(cls, text: RichText) -> list[MessageEntity] | None:
@@ -504,6 +508,34 @@ class KurigramMessenger(
                 return await self._client.save_file(path, progress=track_progress)
             finally:
                 progress_task.cancel()
+
+    # the account's own reactions carry the order they were put on in
+    @staticmethod
+    def _find_chosen_reactions(message: types.Message) -> list[types.Reaction]:
+        return sorted(
+            (
+                reaction
+                for reaction in (message.reactions.reactions if message.reactions else [])
+                if reaction.chosen_order is not None
+            ),
+            key=lambda reaction: cast(int, reaction.chosen_order),
+        )
+
+    async def _allows_progress_reaction(self, source: SourceMessage) -> bool:
+        # a chat with a person or a bot takes any reaction
+        if source.chat_kind in {ChatKind.PRIVATE, ChatKind.BOT}:
+            return True
+
+        # kurigram returns `None` only for a chat the account can no longer see, and it has just read the message there
+        chat: types.Chat = cast(types.Chat, await self._client.get_chat(source.chat_id))
+        reactions: types.ChatReactions | None = chat.available_reactions
+
+        return reactions is not None and (
+            bool(reactions.all_are_enabled)
+            or any(
+                reaction.emoji == self._PROGRESS_REACTION for reaction in reactions.reactions or []
+            )
+        )
 
     async def _get_message(
         self, *, chat_id: ChatId, message_id: MessageId, replies: int

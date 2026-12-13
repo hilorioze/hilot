@@ -10,6 +10,11 @@ class MessageGoneError(Exception):
     pass
 
 
+# the owner deleted a message the account was to send
+class CalledOffError(Exception):
+    pass
+
+
 class ButtonNotFoundError(Exception):
     pass
 

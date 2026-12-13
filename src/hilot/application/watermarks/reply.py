@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 
-from hilot.domain.interfaces.adapters.messenger import CommandAnswerer, ProgressIndicator
+from hilot.domain.interfaces.adapters.messenger import (
+    CommandAnswerer,
+    MessageReader,
+    ProgressIndicator,
+)
 from hilot.domain.interfaces.adapters.watermark_detector import DetectableMediaMatcher
 from hilot.domain.interfaces.adapters.watermark_formatter import WatermarkFormatter
 from hilot.domain.value_objects.message import AnswerEntry, AnswerKind, CommandAnswer
@@ -18,16 +22,23 @@ class ReplyWatermarkCheck:
         self,
         *,
         command_answerer: CommandAnswerer,
+        message_reader: MessageReader,
         progress_indicator: ProgressIndicator,
         watermark_formatter: WatermarkFormatter,
         media_matcher: DetectableMediaMatcher,
     ) -> None:
         self._command_answerer: CommandAnswerer = command_answerer
+        self._message_reader: MessageReader = message_reader
         self._progress_indicator: ProgressIndicator = progress_indicator
         self._watermark_formatter: WatermarkFormatter = watermark_formatter
         self._media_matcher: DetectableMediaMatcher = media_matcher
 
     async def __call__(self, data: ReplyWatermarkCheckDTO) -> None:
+        if await self._message_reader.is_called_off(
+            source=data.reply.source, shows_progress=data.reply.shows_progress
+        ):
+            return
+
         await self._command_answerer.answer_command(
             source=data.reply.source,
             answer=CommandAnswer(
@@ -46,5 +57,5 @@ class ReplyWatermarkCheck:
         )
 
         # an edit keeps the reactions, so the reaction is taken off after it
-        if data.reply.source.allows_reactions():
+        if data.reply.shows_progress:
             await self._progress_indicator.hide_progress(data.reply.source)
