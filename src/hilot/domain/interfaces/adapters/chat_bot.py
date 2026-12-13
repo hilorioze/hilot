@@ -1,10 +1,15 @@
 from typing import Protocol
 
+from hilot.domain.value_objects.check_in import BotChatState
 from hilot.domain.value_objects.message import MessageId
 
 
 class ChatBot(Protocol):
-    async def is_used(self, bot: str) -> bool: ...
+    async def get_state(self, bot: str) -> BotChatState: ...
+
+    async def block(self, bot: str) -> None: ...
+
+    async def unblock(self, bot: str) -> None: ...
 
     async def send_command(self, *, bot: str, command: str) -> MessageId: ...
 

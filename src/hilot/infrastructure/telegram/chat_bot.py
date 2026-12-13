@@ -3,6 +3,8 @@ from typing import ClassVar, cast, override
 
 from pyrogram import Client, types
 from pyrogram.raw.base.input_dialog_peer import InputDialogPeer as BaseInputDialogPeer
+from pyrogram.raw.functions.contacts.block import Block
+from pyrogram.raw.functions.contacts.unblock import Unblock
 from pyrogram.raw.functions.messages.get_peer_dialogs import GetPeerDialogs
 from pyrogram.raw.functions.messages.send_message import SendMessage
 from pyrogram.raw.functions.users.get_full_user import GetFullUser
@@ -14,6 +16,7 @@ from pyrogram.raw.types.users.user_full import UserFull
 
 from hilot.domain.errors.messenger import ButtonNotFoundError
 from hilot.domain.interfaces.adapters.chat_bot import ChatBot
+from hilot.domain.value_objects.check_in import BotChatState
 from hilot.domain.value_objects.message import MessageId
 
 from .account_status import is_online
@@ -29,7 +32,7 @@ class KurigramChatBot(ChatBot):
         self._sender: MessageSender = sender
 
     @override
-    async def is_used(self, bot: str) -> bool:
+    async def get_state(self, bot: str) -> BotChatState:
         peer: InputPeerUser = await self._resolve_bot(bot)
         dialog_peers: list[BaseInputDialogPeer] = [InputDialogPeer(peer=peer)]
 
@@ -39,7 +42,18 @@ class KurigramChatBot(ChatBot):
         )
 
         # telegram answers with an empty dialog for a bot the account has never started
-        return bool(dialogs.messages) and not user.full_user.blocked
+        if not dialogs.messages:
+            return BotChatState.NOT_STARTED
+
+        return BotChatState.BLOCKED if user.full_user.blocked else BotChatState.STARTED
+
+    @override
+    async def block(self, bot: str) -> None:
+        await self._client.invoke(Block(id=await self._resolve_bot(bot)))
+
+    @override
+    async def unblock(self, bot: str) -> None:
+        await self._client.invoke(Unblock(id=await self._resolve_bot(bot)))
 
     @override
     async def send_command(self, *, bot: str, command: str) -> MessageId:

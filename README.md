@@ -37,7 +37,7 @@ The commands share PostgreSQL, [NATS](https://nats.io/) with JetStream and an S3
 - `inline_bot.local_mode`: `api_url` is a [Bot API server](https://github.com/tdlib/telegram-bot-api) started with `--local`, which takes files of up to 2000 MB
 - `bot.max_message_age`: messages older than this that came in while `hilot-bot` was down are skipped
 - `bot.commands_only_chats`: the chats where only the commands work, like a group with a bot that takes the links itself, as the chats with bots always are
-- `bot.check_ins`: once a day, at a random moment between `start` and `end`, sends `command` to `bot` and presses `buttons` by their callback data; only on the accounts that have started the bot
+- `bot.check_ins`: once a day, at a random moment between `start` and `end`, sends `command` to `bot` and presses `buttons` by their callback data; only on the accounts that have started the bot, and a bot blocked against its broadcasts is unblocked for that time
 - `stored_file.reuse_period`: how long the other accounts send a stored file from the bucket instead of downloading it again
 - `stored_file.lifetime`: how long a file stays in the bucket; a bit longer than `reuse_period`, for the tasks that take it then
 - `downloader.cookie_stores`: the browsers of `hilot-cookies --store` to download with, in order; a site refusing the login of one is asked again with the cookies of the next
