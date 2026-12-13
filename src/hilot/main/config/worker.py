@@ -19,6 +19,8 @@ class WorkerConfig:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class BotConfig(WorkerConfig):
     max_message_age: timedelta
+    # the chats where a bot takes the links and the voices itself
+    commands_only_chats: list[int] = field(default_factory=list)
 
     check_ins: list[CheckInConfig] = field(default_factory=list)
 

@@ -9,7 +9,7 @@ from hilot.application.transcriptions.request import (
 from hilot.domain.value_objects.message import AccountId
 from hilot.domain.value_objects.transcription import TranscriptionTrigger
 from hilot.infrastructure.telegram.parsing import parse_content
-from hilot.presentation.telegram.filters import CALLER, BotChatFilter
+from hilot.presentation.telegram.filters import AUTOMATIC, CALLER
 from hilot.presentation.telegram.parsing import parse_source
 from hilot.presentation.telegram.router import Router
 
@@ -34,7 +34,7 @@ async def request_transcription(
 
 
 # a voice or a video note in a private chat is transcribed by itself, the owner's and the other side's alike
-@router.on_message((filters.voice | filters.video_note) & filters.private & ~BotChatFilter())
+@router.on_message((filters.voice | filters.video_note) & filters.private & AUTOMATIC)
 async def transcribe_voice(
     _: Client,
     message: Message,

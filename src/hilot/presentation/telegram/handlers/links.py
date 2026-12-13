@@ -6,7 +6,7 @@ from hilot.application.media.request_download import RequestDownload, RequestDow
 from hilot.domain.value_objects.download import DownloadTrigger
 from hilot.domain.value_objects.message import AccountId
 from hilot.infrastructure.telegram.parsing import parse_content
-from hilot.presentation.telegram.filters import CALLER, COMMAND, BotChatFilter
+from hilot.presentation.telegram.filters import AUTOMATIC, CALLER, COMMAND
 from hilot.presentation.telegram.parsing import parse_source
 from hilot.presentation.telegram.router import Router
 
@@ -33,7 +33,7 @@ async def request_download_by_command(
 
 # the commands of other userbots take links too
 @router.on_message(
-    (filters.text | filters.caption) & ~COMMAND & ~BotChatFilter() & (filters.me | filters.private)
+    (filters.text | filters.caption) & ~COMMAND & AUTOMATIC & (filters.me | filters.private)
 )
 async def request_download(
     _: Client,
