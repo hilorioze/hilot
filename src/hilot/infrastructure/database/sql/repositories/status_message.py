@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import override
 
-from sqlalchemy import delete, insert
+from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hilot.domain.entities.status_message import StatusMessage
@@ -31,10 +32,11 @@ class SQLStatusMessageRepository(StatusMessageRepository):
 
     @override
     async def add(self, status_message: StatusMessage) -> None:
+        # concurrent retries can both see the same telegram delivery
         await self._session.execute(
-            insert(StatusMessageModel).values(
-                convert_status_message_entity_to_row(status_message)
-            ),
+            insert(StatusMessageModel)
+            .values(convert_status_message_entity_to_row(status_message))
+            .on_conflict_do_nothing()
         )
 
     @override

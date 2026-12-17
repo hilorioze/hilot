@@ -1,7 +1,8 @@
 from datetime import datetime
 from typing import override
 
-from sqlalchemy import ScalarResult, delete, insert, select
+from sqlalchemy import ScalarResult, delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hilot.domain.entities.delivered_part import DeliveredPart
@@ -32,10 +33,11 @@ class SQLDeliveredPartRepository(DeliveredPartRepository):
 
     @override
     async def add(self, delivered_part: DeliveredPart) -> None:
+        # concurrent retries can both see the same telegram delivery
         await self._session.execute(
-            insert(DeliveredPartModel).values(
-                convert_delivered_part_entity_to_row(delivered_part)
-            ),
+            insert(DeliveredPartModel)
+            .values(convert_delivered_part_entity_to_row(delivered_part))
+            .on_conflict_do_nothing()
         )
 
     @override

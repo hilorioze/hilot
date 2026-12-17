@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar, cast
 
@@ -8,6 +9,7 @@ from pyrogram.handlers import RawUpdateHandler, StopHandler
 from pyrogram.raw.base.chat import Chat
 from pyrogram.raw.base.message_media import MessageMedia
 from pyrogram.raw.base.update import Update
+from pyrogram.raw.base.updates_t import Updates as RawUpdates
 from pyrogram.raw.base.user import User
 from pyrogram.raw.functions.messages.send_inline_bot_result import SendInlineBotResult
 from pyrogram.raw.functions.messages.send_media import SendMedia
@@ -38,6 +40,7 @@ from hilot.infrastructure.database.sql.upsert import upsert
 from .account_status import AccountPresence
 
 type SendQuery = SendMessage | SendMedia | SendMultiMedia | SendInlineBotResult
+type DeliveryUpdate = UpdateDeleteScheduledMessages | UpdateMessageID
 
 
 # a scheduled message comes back to the account as a new message once telegram sends it
@@ -53,9 +56,8 @@ class ScheduledMessageTracker:
         self._account_id: AccountId = account_id
         self._max_message_age: timedelta = max_message_age
 
-        self._deliveries: dict[int, asyncio.Future[MessageId]] = {}
-        # a chat numbers its scheduled messages apart from its messages
-        self._random_ids: dict[tuple[ChatId, int], int] = {}
+        self._deliveries: dict[asyncio.Queue[DeliveryUpdate], dict[int, datetime]] = {}
+        self._drained: asyncio.Event = asyncio.Event()
 
     def register(self, client: Client) -> None:
         # stop the account's deliveries before the router's handlers in the default group 0
@@ -63,41 +65,82 @@ class ScheduledMessageTracker:
         # kurigram drops the updates that arrive while it stops, so a handler waiting for a delivery would never let it stop; wait for them first
         client.add_handler(StopHandler(self._wait_for_deliveries))
 
-    async def wait_for_delivery(self, updates: Updates) -> dict[int, MessageId]:
-        messages: list[RawMessage] = [
-            cast(RawMessage, update.message)
-            for update in updates.updates
-            if isinstance(update, UpdateNewScheduledMessage)
-        ]
-        random_ids: dict[int, int] = {
-            update.id: update.random_id
-            for update in updates.updates
-            if isinstance(update, UpdateMessageID)
-        }
+    async def wait_for_delivery(self, request: Awaitable[RawUpdates]) -> dict[int, MessageId]:
+        # retries share telegram's ids and the delivery can reach kurigram before `invoke` returns
+        confirmations: asyncio.Queue[DeliveryUpdate] = asyncio.Queue()
+        fingerprints: dict[int, datetime] = {}
+        self._deliveries[confirmations] = fingerprints
+        self._drained.clear()
 
-        await self._remember(messages)
+        try:
+            # telegram answers a scheduled message with the full updates
+            updates: Updates = cast(Updates, await request)
+            random_ids: dict[int, int] = {
+                update.id: update.random_id
+                for update in updates.updates
+                if isinstance(update, UpdateMessageID)
+            }
 
-        loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
-        deliveries: dict[int, asyncio.Future[MessageId]] = {}
+            # each chat numbers its scheduled messages separately
+            scheduled: dict[tuple[ChatId, int], int] = {}
+            for update in updates.updates:
+                if isinstance(update, UpdateNewScheduledMessage):
+                    message: RawMessage = cast(RawMessage, update.message)
+                    chat_id: ChatId = ChatId(get_peer_id(message.peer_id))
+                    scheduled[chat_id, message.id] = random_ids[message.id]
+                    fingerprints[_get_fingerprint(message)] = self._get_expiry(message)
 
-        for message in messages:
-            random_id: int = random_ids[message.id]
-            delivery: asyncio.Future[MessageId] = loop.create_future()
+            await self._remember(fingerprints)
 
-            self._random_ids[(ChatId(get_peer_id(message.peer_id)), message.id)] = random_id
-            self._deliveries[random_id] = delivery
-            deliveries[random_id] = delivery
+            return await self._collect_message_ids(
+                confirmations=confirmations, scheduled=scheduled
+            )
+        finally:
+            del self._deliveries[confirmations]
+            if not self._deliveries:
+                self._drained.set()
 
-        return {random_id: await delivery for random_id, delivery in deliveries.items()}
+    @staticmethod
+    async def _collect_message_ids(
+        *, confirmations: asyncio.Queue[DeliveryUpdate], scheduled: dict[tuple[ChatId, int], int]
+    ) -> dict[int, MessageId]:
+        pending: set[int] = set(scheduled.values())
+        sent: dict[int, MessageId] = {}
+        while pending:
+            update: DeliveryUpdate = await confirmations.get()
+
+            # the updates kurigram catches up on tell a delivered message by its random id
+            if isinstance(update, UpdateMessageID):
+                if update.random_id in pending:
+                    pending.remove(update.random_id)
+                    sent[update.random_id] = MessageId(update.id)
+
+                continue
+
+            chat_id: ChatId = ChatId(get_peer_id(update.peer))
+            for index, scheduled_id in enumerate(update.messages):
+                random_id: int | None = scheduled.get((chat_id, scheduled_id))
+                # telegram deletes an inline result once more after confirming it
+                if random_id is None or random_id not in pending:
+                    continue
+
+                # the owner can call off any item of an album first
+                if update.sent_messages is None:
+                    raise CalledOffError
+
+                pending.remove(random_id)
+                sent[random_id] = MessageId(update.sent_messages[index])
+
+        return sent
 
     async def _wait_for_deliveries(self, client: Client) -> None:
         del client
 
         # a delivery can start while the others are awaited
         while self._deliveries:
-            await asyncio.wait(list(self._deliveries.values()))
+            await self._drained.wait()
 
-    async def _remember(self, messages: list[RawMessage]) -> None:
+    async def _remember(self, fingerprints: dict[int, datetime]) -> None:
         now: datetime = datetime.now(UTC)
 
         async with self._session_maker() as session, session.begin():
@@ -113,10 +156,10 @@ class ScheduledMessageTracker:
                 rows=[
                     {
                         "account_id": self._account_id,
-                        "fingerprint": _get_fingerprint(message),
-                        "expires_at": self._get_expiry(message),
+                        "fingerprint": fingerprint,
+                        "expires_at": expires_at,
                     }
-                    for message in messages
+                    for fingerprint, expires_at in fingerprints.items()
                 ],
             )
 
@@ -138,47 +181,20 @@ class ScheduledMessageTracker:
                 and await self._is_remembered(update.message)
             ):
                 raise StopPropagation
-        elif isinstance(update, UpdateDeleteScheduledMessages):
-            self._finish_deliveries(update)
-        # the updates kurigram catches up on tell a delivered message by its random id
-        elif isinstance(update, UpdateMessageID):
-            self._finish_delivery(random_id=update.random_id, message_id=MessageId(update.id))
+        elif isinstance(update, UpdateDeleteScheduledMessages | UpdateMessageID):
+            for confirmations in self._deliveries:
+                confirmations.put_nowait(update)
 
     async def _is_remembered(self, message: RawMessage) -> bool:
+        fingerprint: int = _get_fingerprint(message)
+        if any(fingerprint in fingerprints for fingerprints in self._deliveries.values()):
+            return True
+
         async with self._session_maker() as session:
             return (
-                await session.get(
-                    ScheduledMessageModel, (self._account_id, _get_fingerprint(message))
-                )
+                await session.get(ScheduledMessageModel, (self._account_id, fingerprint))
                 is not None
             )
-
-    # telegram deletes a scheduled message once it sends it, and an inline result once more after that
-    def _finish_deliveries(self, update: UpdateDeleteScheduledMessages) -> None:
-        chat_id: ChatId = ChatId(get_peer_id(update.peer))
-
-        for index, scheduled_id in enumerate(update.messages):
-            # the other sessions of the account schedule messages too
-            if (random_id := self._random_ids.pop((chat_id, scheduled_id), None)) is None:
-                continue
-
-            self._finish_delivery(
-                random_id=random_id,
-                # the owner can delete a scheduled message before telegram sends it
-                message_id=None
-                if update.sent_messages is None
-                else MessageId(update.sent_messages[index]),
-            )
-
-    def _finish_delivery(self, *, random_id: int, message_id: MessageId | None) -> None:
-        # the delivery can come both live and caught up on
-        if (delivery := self._deliveries.pop(random_id, None)) is None:
-            return
-
-        if message_id is None:
-            delivery.set_exception(CalledOffError)
-        else:
-            delivery.set_result(message_id)
 
 
 # telegram shows the account online when it sends a message, but not when it sends one on schedule
@@ -206,10 +222,7 @@ class MessageSender:
 
         query.schedule_date = int(self._client.server_time) + self._DELAY
 
-        # telegram answers a scheduled message with the full updates
-        updates: Updates = cast(Updates, await self._client.invoke(query))
-
-        return await self._tracker.wait_for_delivery(updates)
+        return await self._tracker.wait_for_delivery(self._client.invoke(query))
 
     @staticmethod
     def _read_message_ids(
