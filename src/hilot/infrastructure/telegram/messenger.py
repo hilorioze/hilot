@@ -187,18 +187,20 @@ class KurigramMessenger(
             return
 
         # telegram replaces every reaction of the account at once, so the owner's ones are sent again
-        await self._client.send_reaction(
-            chat_id=source.chat_id,
-            message_id=source.message_id,
-            emoji=[
-                # kurigram takes a custom emoji by its document id as a number
-                int(reaction.custom_emoji_id)
-                if reaction.custom_emoji_id
-                else cast(str, reaction.emoji)
-                for reaction in chosen
-                if reaction.emoji != self._PROGRESS_REACTION
-            ],
-        )
+        remaining: list[int | str] = [
+            # kurigram takes a custom emoji by its document id as a number
+            int(reaction.custom_emoji_id)
+            if reaction.custom_emoji_id
+            else cast(str, reaction.emoji)
+            for reaction in chosen
+            if reaction.emoji != self._PROGRESS_REACTION
+        ]
+
+        # another delivery can remove the reaction after the read
+        with suppress(MessageNotModified):
+            await self._client.send_reaction(
+                chat_id=source.chat_id, message_id=source.message_id, emoji=remaining
+            )
 
     @override
     async def is_called_off(self, *, source: SourceMessage, shows_progress: bool) -> bool:
