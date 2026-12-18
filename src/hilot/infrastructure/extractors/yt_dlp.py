@@ -9,6 +9,8 @@ from typing import Any, cast, override
 
 from yt_dlp.extractor import gen_extractor_classes
 from yt_dlp.extractor.common import InfoExtractor
+from yt_dlp.extractor.instagram import InstagramStoryIE as BaseInstagramStoryIE
+from yt_dlp.extractor.youtube import YoutubeIE as BaseYoutubeIE
 from yt_dlp.networking.exceptions import HTTPError
 from yt_dlp.utils import DownloadCancelled, DownloadError, ExtractorError, UnsupportedError
 from yt_dlp.utils import GeoRestrictedError as YtDlpGeoRestrictedError
@@ -31,11 +33,97 @@ from hilot.infrastructure.metrics import EXTRACTIONS, LOGIN_REQUIRED, MEDIA_UNAV
 
 from .cookies import fill_cookie_jar, read_cookie_jar
 
-# the generic extractor takes any page, and the disabled ones only hand over to it
+# `noplaylist` only chooses a video over its playlist; without a video id it takes the whole feed
+# multi-file posts also come back as playlists, so exclude the feed extractors before they run
+_FEEDS: set[str] = {
+    "BilibiliSpaceAudio",
+    "BilibiliSpaceVideo",
+    "GronkhFeed",
+    "GronkhVods",
+    "KickClips",
+    "NicovideoSearchDate",
+    "PatreonCampaign",
+    "RutubePerson",
+    "SoundcloudRelated",
+    "SoundcloudSet",
+    "SoundcloudTrackStation",
+    "SoundcloudUserPermalink",
+    "TikTokEffect",
+    "TikTokSound",
+    "TwitchVideosClips",
+    "TwitchVideosCollections",
+    "VimeoGroups",
+    "YandexMusicArtistAlbums",
+    "YandexMusicArtistTracks",
+    "YoutubeFavourites",
+    "YoutubeLivestreamEmbed",
+    "YoutubeNotifications",
+    "YoutubeRecommended",
+    "YoutubeShortsAudioPivot",
+    "YoutubeTab",
+}
+_FEED_SUFFIXES: tuple[str, ...] = (
+    "Artist",
+    "Channel",
+    "Collection",
+    "History",
+    "Likes",
+    "List",
+    "Playlist",
+    "Profile",
+    "Search",
+    "SearchURL",
+    "Subscriptions",
+    "Tag",
+    "TagURL",
+    "Tags",
+    "User",
+    "Videos",
+    "WatchLater",
+    "Watchlater",
+)
+
+
+def _is_allowed(extractor: type[InfoExtractor]) -> bool:
+    # the generic extractor takes any page, and the disabled ones only hand over to it
+    if not extractor._ENABLED or extractor.IE_NAME == "generic":  # noqa: SLF001  # pyright: ignore[reportAttributeAccessIssue]
+        return False
+
+    # a tv channel can be a single live stream
+    if extractor._RETURN_TYPE == "video":  # noqa: SLF001
+        return True
+
+    key: str = extractor.ie_key()
+
+    return key not in _FEEDS and not key.endswith(_FEED_SUFFIXES)
+
+
+# yt-dlp takes the extractor key from the class name, including for links inside a post
+class YoutubeIE(BaseYoutubeIE):
+    @classmethod
+    @override
+    def suitable(cls, url: str) -> bool:
+        # `list` would hand even a single video to `YoutubeTab`
+        return cls.get_temp_id(url) is not None
+
+
+class InstagramStoryIE(BaseInstagramStoryIE):
+    @classmethod
+    @override
+    def suitable(cls, url: str) -> bool:
+        # without an id the same extractor returns all stories of the author
+        return cls.get_temp_id(url) is not None
+
+
+_OVERRIDES: dict[str, type[InfoExtractor]] = {
+    # typeshed ships a stub for `InfoExtractor` but not for these subclasses
+    extractor.ie_key(): cast(type[InfoExtractor], extractor)
+    for extractor in (InstagramStoryIE, YoutubeIE)
+}
 _EXTRACTORS: list[type[InfoExtractor]] = [
-    extractor
+    _OVERRIDES.get(extractor.ie_key(), extractor)
     for extractor in gen_extractor_classes()
-    if extractor._ENABLED and extractor.IE_NAME != "generic"  # noqa: SLF001  # pyright: ignore[reportAttributeAccessIssue]
+    if _is_allowed(extractor)
 ]
 
 
@@ -80,9 +168,13 @@ class YtDlpMediaExtractor(MediaExtractor):
             },
             auto_init=False,
         ) as ydl:
-            # yt-dlp creates an extractor only for a link it handles, the stubs take only the created ones
             for extractor in _EXTRACTORS:
-                ydl.add_info_extractor(extractor)  # pyright: ignore[reportArgumentType]
+                # yt-dlp instantiates classes by key from its own registry, losing the overrides
+                if extractor.ie_key() in _OVERRIDES:
+                    ydl.add_info_extractor(extractor())
+                else:
+                    # the stubs take only instances, yt-dlp loads the classes on demand
+                    ydl.add_info_extractor(extractor)  # pyright: ignore[reportArgumentType]
 
             fill_cookie_jar(jar=ydl.cookiejar, cookies=cookies)
 

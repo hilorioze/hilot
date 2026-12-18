@@ -11,6 +11,7 @@ from typing import Any, ClassVar, cast, override
 from gallery_dl import config, extractor, formatter
 from gallery_dl.exception import AuthorizationError, ExtractionError, HttpError, StopDownload
 from gallery_dl.extractor.common import Extractor
+from gallery_dl.extractor.instagram import InstagramStoriesExtractor
 from gallery_dl.job import DownloadJob
 from gallery_dl.output import NullOutput
 from requests.cookies import RequestsCookieJar
@@ -289,9 +290,102 @@ def _find_extractor(url: str) -> Extractor | None:
     return found
 
 
-# a direct link would take a file from any host, the internal ones too
+# a profile can queue every post of its author, including when another extractor links to it
+_FEEDS: set[str] = {
+    "albums",
+    "allpins",
+    "art",
+    "articles",
+    "artist",
+    "artist-search",
+    "artworks",
+    "attacks",
+    "author",
+    "blog",
+    "blog-posts",
+    "bookmark",
+    "bookmarks",
+    "channel",
+    "characters",
+    "collections",
+    "communities",
+    "community",
+    "created",
+    "creator",
+    "creator-media",
+    "creator-posts",
+    "defenses",
+    "favorite",
+    "feed",
+    "followed",
+    "followers",
+    "following",
+    "gallery-search",
+    "games",
+    "gifs",
+    "hashtag",
+    "highlights",
+    "highlights-covers",
+    "home",
+    "journals",
+    "likes",
+    "list",
+    "media-user",
+    "movies",
+    "newvideo",
+    "notes",
+    "notifications",
+    "photos",
+    "pictures",
+    "pins",
+    "playlist",
+    "posts",
+    "profile",
+    "quotes",
+    "reels",
+    "replies",
+    "reposts",
+    "saved",
+    "scraps",
+    "search",
+    "spaces",
+    "spotlights",
+    "stars",
+    "stories",
+    "stories-tray",
+    "submissions",
+    "subreddit",
+    "subscriptions",
+    "tag",
+    "tagged",
+    "timeline",
+    "tweets",
+    "uploads",
+    "user",
+    "usersubmissions",
+    "videos",
+    "watch-posts",
+    "with-replies",
+    "works",
+}
+
+
 def _is_allowed(found: Extractor) -> bool:
-    return found.category != "directlink"
+    # a direct link would take a file from any host, the internal ones too
+    if found.category == "directlink":
+        return False
+
+    # a story or highlight has an id, the author's stories and highlights pages don't
+    if isinstance(found, InstagramStoriesExtractor):
+        return bool(found.media_id or found.highlight_id)
+
+    # kemono puts the site of a creator in place of the instance's subcategory
+    subcategories: set[str] = {found.subcategory, type(found).subcategory}
+    if subcategories & _FEEDS or found.subcategory.startswith("user-"):
+        return False
+
+    # other sites use `media` for a single file
+    return found.subcategory != "media" or found.category not in {"bluesky", "twitter"}
 
 
 def _translate_status(*, status: int, errors: list[ExtractionError], root: Extractor) -> Exception:
