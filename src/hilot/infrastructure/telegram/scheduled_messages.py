@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 from collections.abc import Awaitable
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar, cast
@@ -41,6 +42,8 @@ from .account_status import AccountPresence
 
 type SendQuery = SendMessage | SendMedia | SendMultiMedia | SendInlineBotResult
 type DeliveryUpdate = UpdateDeleteScheduledMessages | UpdateMessageID
+
+_logger: logging.Logger = logging.getLogger(__name__)
 
 
 # a scheduled message comes back to the account as a new message once telegram sends it
@@ -212,6 +215,7 @@ class MessageSender:
     # the sent messages by their random ids; a random id sent before gets the message it went out with
     async def send(self, query: SendQuery) -> dict[int, MessageId]:
         if await self._presence.is_owner_active():
+            _logger.info("the owner is active, sending at once")
             # telegram answers a sent text with its id alone, and the rest with the full updates
             result: Updates | UpdateShortSentMessage = cast(
                 Updates | UpdateShortSentMessage, await self._client.invoke(query)
@@ -220,6 +224,7 @@ class MessageSender:
 
             return self._read_message_ids(query=query, result=result)
 
+        _logger.info("the owner is away, sending on schedule")
         query.schedule_date = int(self._client.server_time) + self._DELAY
 
         return await self._tracker.wait_for_delivery(self._client.invoke(query))
