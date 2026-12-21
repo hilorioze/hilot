@@ -118,7 +118,10 @@ class SynthIDAttestor:
         self._stored_path: str = ""
         self._detection: asyncio.Future[DetectionRequest] | None = None
 
+        self._close_callbacks: list[Callable[[], None]] = []
+
         cdp.on("Page.loadEventFired", self._handle_load, session_id=session_id)
+        cdp.on("Target.detachedFromTarget", self._handle_detach)
         cdp.on("Fetch.requestPaused", self._handle_request, session_id=session_id)
 
     @classmethod
@@ -148,8 +151,10 @@ class SynthIDAttestor:
 
             yield attestor
 
+    # the page can be closed while the browser stays
     def add_close_callback(self, callback: Callable[[], None]) -> None:
         self._cdp.add_close_callback(callback)
+        self._close_callbacks.append(callback)
 
     # the page attests for any account, so it stays signed in to the first one it's given
     async def attest(
@@ -241,6 +246,13 @@ class SynthIDAttestor:
 
     async def _handle_load(self, _: dict[str, Any]) -> None:
         self._loaded.set()
+
+    async def _handle_detach(self, event: dict[str, Any]) -> None:
+        if event["sessionId"] != self._session_id:
+            return
+
+        for callback in self._close_callbacks:
+            callback()
 
     async def _handle_request(self, event: dict[str, Any]) -> None:
         url: str = event["request"]["url"]

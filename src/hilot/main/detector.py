@@ -69,7 +69,7 @@ async def run() -> None:
     shutdown: asyncio.Event = create_shutdown_event()
 
     try:
-        # without its browser the detector finishes the running checks and exits, for systemd to start it again
+        # without its browser page the detector finishes the running checks and exits, for systemd to start it again
         attestor: SynthIDAttestor = await container.get(SynthIDAttestor)
         attestor.add_close_callback(shutdown.set)
 
