@@ -9,7 +9,21 @@ on:
     types:
       - completed
 
+  pull_request:
+    branches:
+      - main
+
+  schedule:
+    # run daily at 00:30 utc
+    - cron: "30 0 * * *"
+
+  workflow_dispatch:
+
 jobs:
   merge:
+    permissions:
+      contents: read
+      pull-requests: read
+
     uses: hilorioze/nixos-dotfiles/.github/workflows/auto-merge.yaml@main
     secrets: inherit # `AUTO_MERGE_PAT`
