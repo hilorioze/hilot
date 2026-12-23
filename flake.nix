@@ -57,7 +57,12 @@
   }: let
     inherit (nixpkgs) lib;
 
-    systems = ["x86_64-linux"];
+    systems = [
+      # keep-sorted start
+      "aarch64-linux"
+      "x86_64-linux"
+      # keep-sorted end
+    ];
 
     # versions come from `uv.lock`: nixpkgs has no adaptix, dature, dishka, kurigram, secretspec and taskiq
     workspace = uv2nix.lib.workspace.loadWorkspace {workspaceRoot = ./.;};

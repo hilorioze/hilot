@@ -23,16 +23,31 @@ on:
 
 jobs:
   build:
+    strategy:
+      matrix:
+        include:
+          # no `ubuntu-latest-arm` alias; pinned to `ubuntu-24.04-arm`
+          # update when a newer image or the alias becomes available
+          # keep-sorted start block=yes newline_separated=yes
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          # keep-sorted end
+
+      fail-fast: false # don't cancel the matrix if one job fails
+
     permissions:
       id-token: write # required so niks3 can authenticate via oidc
 
     concurrency:
-      # one run per ref; latest cancels older runs
-      group: ${{ github.workflow }}-${{ github.ref }}
+      # one run per ref and system; latest cancels older runs
+      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.system }}
 
       cancel-in-progress: true
 
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,4 +56,4 @@ jobs:
 
       - uses: hilorioze/nixos-dotfiles/.github/actions/setup-niks3@main
 
-      - run: nix build --no-link --print-build-logs .#default
+      - run: nix build --no-link --print-build-logs .#packages.${{ matrix.system }}.default
