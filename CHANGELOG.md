@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/hilorioze/hilot/compare/v0.3.1...v0.4.0) (2026-12-23)
+
+
+### Features
+
+* log owner activity of sends ([141d2ab](https://github.com/hilorioze/hilot/commit/141d2ab58d3e9731aa23860af1b74cef8bb50c6a))
+* support `aarch64-linux` ([c5c7106](https://github.com/hilorioze/hilot/commit/c5c71064ae9a4a2b23af1cf01780c7bf96c8479f))
+
+
+### Bug Fixes
+
+* allow concurrent deliveries to remove progress reaction ([ddb3ba2](https://github.com/hilorioze/hilot/commit/ddb3ba282e66c6dd5b52186dbe125527312bf971))
+* finish concurrent retries of scheduled messages ([663354f](https://github.com/hilorioze/hilot/commit/663354fac182415e7b291c90d05bf7b9a954a79e))
+* restart the detector once it loses its page ([b9dabf3](https://github.com/hilorioze/hilot/commit/b9dabf321d580987ad690ac0fd34a97ea058bcb3))
+* skip channel and profile links when downloading media ([f5e3f1d](https://github.com/hilorioze/hilot/commit/f5e3f1da67e1d7b0bda13551202cbfc4ffc23ce3))
+
 ## [0.3.1](https://github.com/hilorioze/hilot/compare/v0.3.0...v0.3.1) (2026-12-13)
 
 
