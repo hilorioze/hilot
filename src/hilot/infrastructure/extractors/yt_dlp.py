@@ -89,6 +89,10 @@ def _is_allowed(extractor: type[InfoExtractor]) -> bool:
     if not extractor._ENABLED or extractor.IE_NAME == "generic":  # noqa: SLF001  # pyright: ignore[reportAttributeAccessIssue]
         return False
 
+    # youtube redirects every link of a guest from the eu to its consent page, those of channels too
+    if extractor.IE_NAME == "youtube:consent":
+        return False
+
     # a tv channel can be a single live stream
     if extractor._RETURN_TYPE == "video":  # noqa: SLF001
         return True
