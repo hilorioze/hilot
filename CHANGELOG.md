@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/hilorioze/hilot/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* skip youtube channel links redirected to consent page ([fcb7695](https://github.com/hilorioze/hilot/commit/fcb7695dd3ed3199bd0fdd72130ae3292880dbea))
+
 ## [0.4.0](https://github.com/hilorioze/hilot/compare/v0.3.1...v0.4.0) (2026-12-23)
 
 
